@@ -2,11 +2,43 @@
 name = "robot-sim-lectures"
 version = "0.1.0"
 description = "Example code for the 8-hour robot simulation course (MuJoCo / Genesis)"
-requires-python = ">=3.10,<3.14"
+requires-python = ">=3.11,<3.14"
 dependencies = [
+    "coacd>=1.0.14",
     "imageio-ffmpeg>=0.8.2",
     "matplotlib>=3.10.9",
     "mediapy>=1.2.7",
-    "mujoco>=3.17.0",
+    "mujoco>=4.1.0",
     "numpy>=2.2.6",
+    "robot-descriptions>=3.3.0",
+    "scipy>=1.15.3",
+    "trimesh>=5.2.5",
 ]
+
+[project.optional-dependencies]
+rl = [
+    "gymnasium[mujoco]>=1.4.0",
+    "stable-baselines3>=2.9.2",
+    "tensorboard>=2.22.0",
+    "torch>=2.14.1",
+]
+gpu = [
+    "jax>=0.6.2",
+    "mujoco-mjx>=4.1.0",
+    "mujoco-warp>=4.1.0",
+    "playground>=0.1.0",
+    "warp-lang>=1.19.0",
+]
+deformable = [
+    "genesis-world>=1.4.5",
+    "torch>=2.14.1",
+]
+
+# PyTorch with CUDA on Windows and Linux (the default PyPI wheel on Windows is CPU-only).
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
