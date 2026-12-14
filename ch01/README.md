@@ -6,10 +6,10 @@ Example code for Lecture 1. Each script matches one or more slides.
 |---|---|---|
 | `falling_box.xml` | 16, 18 | The falling-box model as an MJCF file |
 | `01_falling_box_viewer.py` | 17, 18 | First simulation: step the model and watch it in `launch_passive` |
-| `02_model_and_data.py` | 13, 15 | mjModel vs mjData, named access, NumPy views and `.copy()`, one model with many data, `mj_saveLastXML` |
-| `03_reading_state.py` | 14, 19 | Set options in `m.opt`, read `qpos`/`qvel` each step, check one semi-implicit Euler step by hand |
+| `02_model_and_data.py` | 13, 15 | mjModel vs mjData, named access, NumPy views and `.copy()`, one model with many data, `mj_saveLastXML`. Then opens a viewer (3 boxes = 3 mjData sharing 1 mjModel, live model/data panels and height plot) and a `.copy()` plot; `--no-window` for terminal only |
+| `03_reading_state.py` | 14, 19 | Set options in `m.opt`, read `qpos`/`qvel` each step, check one semi-implicit Euler step by hand. Then opens a viewer (live `m.opt` and state panels, z and vz plots; Space pauses, Right arrow = one `mj_step` checked by hand; 0.25x speed, `--speed 1` for real time) and a z/vz/ncon plot; `--no-window` for terminal only |
 | `04_save_video.py` | 17, 20 | Render frames with `mujoco.Renderer` at 30 Hz and write an MP4, no window |
-| `05_analytic_check.py` | 21 | Demo: compare with z(t) = z0 − ½gt², change gravity and time step, measure the real-time factor |
+| `05_analytic_check.py` | 21 | Demo: compare with z(t) = z0 − ½gt², change gravity and time step, measure the real-time factor. Then opens a viewer with the three experiments side by side (Earth h = 2 ms, Earth h = 20 ms, Moon) next to gold "formula" ghost boxes, live errors and impact plots; and the comparison plot. `--no-window` for terminal only |
 
 Outputs (video, plot, saved XML) go to `outputs/`.
 

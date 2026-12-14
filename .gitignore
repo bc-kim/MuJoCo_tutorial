@@ -11,3 +11,6 @@ outputs/
 Thumbs.db
 .vscode/
 .idea/
+
+# MuJoCo warning log written when a simulation diverges
+MUJOCO_LOG.TXT

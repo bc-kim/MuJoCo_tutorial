@@ -7,8 +7,19 @@ Three experiments from the slide:
   2. Change the time step h = 0.002 s and h = 0.02 s: height error and impact
   3. Real-time factor     simulated time / wall-clock time, as h changes
 
-Run:   python 05_analytic_check.py           (saves a plot to outputs/)
-       python 05_analytic_check.py --show    (also opens the plot window)
+The script prints the three experiments to the terminal, then opens:
+  1. MuJoCo viewer: the experiments side by side, at 0.25x speed.
+       red    Earth, h = 0.002 s      blue   Earth, h = 0.02 s
+       green  Moon,  h = 0.002 s      gold ghosts: the formula
+     Live panels show simulated z, formula z and the error; plots show the
+     fall and the impact. Space pauses, Right arrow advances 2 ms while
+     paused, Backspace drops the boxes again.
+  2. Matplotlib: simulation vs formula, and a zoom on the impact.
+
+Run:   python 05_analytic_check.py
+       python 05_analytic_check.py --speed 1     (real time in the viewer)
+       python 05_analytic_check.py --no-window   (terminal + saved plot only)
+macOS: mjpython 05_analytic_check.py             (the viewer needs mjpython)
 """
 
 import argparse
@@ -62,8 +73,12 @@ def realtime_factor(h: float, t_end: float = 5.0) -> float:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and saved plot only")
+    parser.add_argument("--speed", type=float, default=0.25,
+                        help="playback speed in the viewer (1 = real time)")
     args = parser.parse_args()
+    args.show = not args.no_window
     if not args.show:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -147,7 +162,227 @@ def main():
     fig.savefig(png, dpi=120)
     print(f"\nSaved {png}")
     if args.show:
+        print("\nOpening the viewer: close it to see the plot.")
+        show_viewer(args.speed)
         plt.show()
+
+
+# ==========================================================================
+# Viewer: the three experiments side by side, with the formula as ghosts
+# ==========================================================================
+H_FINE = 0.002                   # the common clock advances in 2 ms ticks
+KEY_SPACE, KEY_RIGHT, KEY_BACKSPACE = 32, 262, 259
+
+# One world per experiment. Gravity and time step are model options, so each
+# world has its own mjModel (same MJCF) and its own mjData.
+WORLDS = [  # name, g, h, x position, colour
+    ("Earth, h = 2 ms", 9.81, 0.002, 0.0, (0.85, 0.25, 0.2)),
+    ("Earth, h = 20 ms", 9.81, 0.020, 0.4, (0.2, 0.5, 0.95)),
+    ("Moon,  h = 2 ms", 1.62, 0.002, 0.8, (0.25, 0.75, 0.3)),
+]
+GHOSTS = [  # formula boxes: g, x, y (left of red, right of green)
+    (9.81, -0.35, 0.0), (1.62, 1.15, 0.0),
+]
+
+
+def formula_z(g, t):
+    """z0 - 1/2 g t^2, held at the floor once the box would touch it."""
+    return max(Z0 - 0.5 * g * t * t, HALF)
+
+
+def make_figure(title, xr, yr, flg_extend=1):
+    fig = mujoco.MjvFigure()
+    mujoco.mjv_defaultFigure(fig)
+    fig.title = title
+    fig.xlabel = "time [s]"
+    fig.gridsize[:] = [4, 4]
+    fig.range[0] = xr
+    fig.range[1] = yr
+    fig.flg_extend = flg_extend
+    fig.flg_legend = 1
+    fig.figurergba[3] = 0.6
+    fig.xformat = "%.1f"
+    fig.yformat = "%.1f"
+    return fig
+
+
+def add_point(fig, line, t, y):
+    n = fig.linepnt[line]
+    if n < fig.linedata.shape[1] // 2:
+        fig.linedata[line, 2 * n] = t
+        fig.linedata[line, 2 * n + 1] = y
+        fig.linepnt[line] = n + 1
+
+
+def show_viewer(speed: float):
+    import mujoco.viewer
+
+    worlds = []
+    for name, g, h, x, rgb in WORLDS:
+        mw = mujoco.MjModel.from_xml_path(str(HERE / "falling_box.xml"))
+        mw.opt.gravity[:] = [0, 0, -g]
+        mw.opt.timestep = h
+        mw.geom_rgba[mw.geom("box_geom").id, :3] = rgb
+        floor = mw.geom("floor").id                   # a floor for all 5 boxes
+        mw.geom_size[floor, :2] = [1.0, 0.5]          # x from -0.6 to 1.4 m
+        mw.geom_pos[floor, 0] = 0.4
+        worlds.append(dict(name=name, g=g, h=h, x=x, rgb=rgb, m=mw,
+                           d=mujoco.MjData(mw), impact=None, sink=0.0))
+
+    # Live plots: height of every box and the two formulas; impact zoom.
+    fig_z = make_figure("height z [m]", [0, T_END], [0, 1.05])
+    fig_i = make_figure("impact: z - 0.1 [mm]", [0.35, 0.75], [-40, 40], 0)
+    for i, w in enumerate(worlds):
+        fig_z.linergb[i] = w["rgb"]
+        fig_z.linename[i] = w["name"]
+    for j, label in [(3, "formula, Earth"), (4, "formula, Moon")]:
+        fig_z.linergb[j] = (0.7, 0.7, 0.7)
+        fig_z.linename[j] = label
+    for i in range(2):
+        fig_i.linergb[i] = worlds[i]["rgb"]
+        fig_i.linename[i] = worlds[i]["name"]
+
+    state = {"paused": False, "single": 0, "reset": True, "t": 0.0}
+
+    def on_key(keycode):
+        if keycode == KEY_SPACE:
+            state["paused"] = not state["paused"]
+        elif keycode == KEY_RIGHT and state["paused"]:
+            state["single"] += 1
+        elif keycode == KEY_BACKSPACE:
+            state["reset"] = True
+
+    def reset():
+        for w in worlds:
+            mujoco.mj_resetData(w["m"], w["d"])
+            w["d"].qpos[0] = w["x"]
+            mujoco.mj_forward(w["m"], w["d"])
+            w["impact"], w["sink"] = None, 0.0
+        for f in (fig_z, fig_i):
+            f.linepnt[:] = 0
+        state["t"] = 0.0
+
+    def tick():
+        """Advance the common clock by 2 ms. Each world takes its own steps:
+        the h = 20 ms box steps once every 10 ticks."""
+        if state["t"] >= T_END:
+            return
+        state["t"] += H_FINE
+        t = state["t"]
+        for w in worlds:
+            d = w["d"]
+            while d.time + 0.5 * w["h"] <= t:
+                mujoco.mj_step(w["m"], d)
+                z = d.qpos[2]
+                if w["impact"] is None and z <= HALF:
+                    w["impact"] = d.time
+                w["sink"] = max(w["sink"], HALF - z)
+        k = int(round(t / H_FINE))
+        if k % 5 == 0:                       # plot every 10 ms
+            for i, w in enumerate(worlds):
+                add_point(fig_z, i, t, w["d"].qpos[2])
+            add_point(fig_z, 3, t, formula_z(9.81, t))
+            add_point(fig_z, 4, t, formula_z(1.62, t))
+        for i in range(2):                   # impact zoom: every tick
+            add_point(fig_i, i, t, (worlds[i]["d"].qpos[2] - HALF) * 1e3)
+
+    def add_ghosts(scn):
+        """Translucent boxes at the heights the formula predicts."""
+        for g, x, y in GHOSTS:
+            if scn.ngeom >= scn.maxgeom:
+                return
+            mujoco.mjv_initGeom(
+                scn.geoms[scn.ngeom], mujoco.mjtGeom.mjGEOM_BOX,
+                np.array([HALF, HALF, HALF]),
+                np.array([x, y, formula_z(g, state["t"])]),
+                np.eye(3).flatten(), np.array([1.0, 0.8, 0.2, 0.4],
+                                              dtype=np.float32))
+            scn.ngeom += 1
+
+    def live_panel():
+        t = state["t"]
+        labels, values = [f"t = {t:.3f} s"], ["sim z    formula z    error"]
+        for w in worlds:
+            z = w["d"].qpos[2]
+            zf = Z0 - 0.5 * w["g"] * t * t
+            if zf > HALF and w["impact"] is None:
+                err = f"{(z - zf) * 1e3:+6.1f} mm"
+                values.append(f"{z:.4f}    {zf:.4f}    {err}")
+            else:
+                hit = w["impact"] if w["impact"] is not None else t
+                values.append(f"{z:.4f}    on floor: hit {hit:.3f} s,"
+                              f" sank {w['sink'] * 1e3:.1f} mm")
+            labels.append(w["name"])
+        t_e = np.sqrt(2 * (Z0 - HALF) / 9.81)
+        t_m = np.sqrt(2 * (Z0 - HALF) / 1.62)
+        labels.append("formula hits floor")
+        values.append(f"Earth {t_e:.3f} s,  Moon {t_m:.3f} s")
+        return "\n".join(labels), "\n".join(values)
+
+    m0, d0 = worlds[0]["m"], worlds[0]["d"]
+    frame_ticks = 8                                  # 16 ms of sim per frame
+    frame_dt = frame_ticks * H_FINE / speed
+    # Side UI panels hidden to leave room for the overlays (Tab shows them).
+    with mujoco.viewer.launch_passive(m0, d0, key_callback=on_key,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 3.4, -10, 90
+        v.cam.lookat[:] = [0.4, 0.0, 0.5]
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if state["reset"]:
+                state["reset"] = False
+                with v.lock():
+                    reset()
+            if not state["paused"]:
+                for _ in range(frame_ticks):
+                    tick()
+            while state["single"] > 0:
+                state["single"] -= 1
+                tick()
+
+            with v.lock():
+                v.user_scn.ngeom = 0
+                for w in worlds[1:]:
+                    start = v.user_scn.ngeom
+                    mujoco.mjv_addGeoms(w["m"], w["d"], v.opt, v.perturb,
+                                        mujoco.mjtCatBit.mjCAT_DYNAMIC,
+                                        v.user_scn)
+                    for g in range(start, v.user_scn.ngeom):
+                        v.user_scn.geoms[g].rgba[:3] = w["rgb"]
+                add_ghosts(v.user_scn)
+            v.sync()
+
+            # Overlays OUTSIDE v.lock(): they wait for the render thread,
+            # which needs the same lock (calling them inside freezes).
+            font = mujoco.mjtFontScale.mjFONTSCALE_150
+            grid = mujoco.mjtGridPos
+            if state["t"] >= T_END:
+                status = "finished: Backspace to replay"
+            elif state["paused"]:
+                status = "PAUSED"
+            else:
+                status = f"running {speed:g}x"
+            v.set_texts([
+                (font, grid.mjGRID_TOPLEFT, *live_panel()),
+                (font, grid.mjGRID_BOTTOMLEFT,
+                 "red / blue / green\ngold ghosts\n\nSpace\nRight arrow\n"
+                 "Backspace\nClose window",
+                 "MuJoCo boxes\nformula z0 - g t^2 / 2\n\n" + status +
+                 "\n+2 ms (when paused)\ndrop again\nshow the plot"),
+            ])
+            vp = v.viewport
+            if vp is not None and vp.width > 0:
+                w_, h_ = vp.width // 4, vp.height // 4
+                x_ = vp.left + vp.width - w_
+                v.set_figures([
+                    (mujoco.MjrRect(x_, vp.bottom + h_, w_, h_), fig_z),
+                    (mujoco.MjrRect(x_, vp.bottom, w_, h_), fig_i),
+                ])
+
+            remaining = frame_dt - (time.perf_counter() - frame_start)
+            if remaining > 0:
+                time.sleep(remaining)
 
 
 if __name__ == "__main__":
