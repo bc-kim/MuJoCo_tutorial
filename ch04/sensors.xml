@@ -1,0 +1,77 @@
+<!--
+  Lecture 4, slides 9-10: one of every sensor in the slide 9 table.
+
+    base   a box resting on the floor (free joint) carrying an IMU site
+    arm    a horizontal arm on hinge j1, held at 0 rad by a position servo
+    hand   rigidly attached to the arm; the "wrist" site at the joint between
+           them carries a force/torque sensor, the "pad" site on top is a
+           touch zone, and "range" looks down at the floor
+    load   a 0.2 kg block resting on the pad
+
+  python -m mujoco.viewer --mjcf=sensors.xml   (Ctrl+drag things, watch the
+  Sensor panel)
+-->
+<mujoco model="sensors">
+  <compiler angle="radian"/>
+  <option timestep="0.002"/>
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+  </visual>
+
+  <worldbody>
+    <light pos="0 -1 3" dir="0 0.3 -1"/>
+    <geom name="floor" type="plane" size="2 2 0.1" rgba="0.9 0.9 0.9 1"/>
+
+    <!-- IMU on a resting box -->
+    <body name="base" pos="-0.6 0 0.1">
+      <freejoint/>
+      <geom type="box" size="0.1 0.1 0.1" mass="2" rgba="0.5 0.6 0.7 1"/>
+      <site name="imu" pos="0 0 0.1" size="0.02" rgba="1 0.5 0 1"/>
+    </body>
+
+    <!-- Arm on a post -->
+    <!-- no collisions for the post: the parent-child contact filter does not
+         apply to the world body, so the arm would hit it -->
+    <geom type="cylinder" fromto="0 0 0 0 0 0.6" size="0.03" rgba="0.4 0.4 0.4 1"
+          contype="0" conaffinity="0"/>
+    <body name="arm" pos="0 0 0.6">
+      <joint name="j1" type="hinge" axis="0 1 0" damping="1"/>
+      <geom type="capsule" fromto="0 0 0 0.4 0 0" size="0.025" mass="1"/>
+      <!-- The F/T sensor site sits on the CHILD body (hand), at the mounting
+           point: it measures the force between hand and arm. -->
+      <body name="hand" pos="0.4 0 0">
+        <site name="wrist" size="0.03" rgba="0 1 0 0.5"/>
+        <geom type="box" pos="0.08 0 0" size="0.08 0.06 0.02" mass="0.3"/>
+        <!-- touch zone: a box site slightly larger than the top face -->
+        <site name="pad" type="box" pos="0.08 0 0.025" size="0.08 0.06 0.01"
+              rgba="1 0 0 0.3"/>
+        <!-- rangefinder measures along the site's +z axis: point it down -->
+        <site name="range" pos="0.08 0 -0.021" euler="3.14159 0 0" size="0.01"/>
+      </body>
+    </body>
+
+    <body name="load" pos="0.48 0 0.66">
+      <freejoint/>
+      <geom type="box" size="0.03 0.03 0.03" mass="0.2" rgba="0.8 0.3 0.3 1"/>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <position name="a1" joint="j1" kp="500" kv="20"/>
+  </actuator>
+
+  <sensor>
+    <!-- slide 10, verbatim (q1 gets a noise value, see 05_sensors.py) -->
+    <jointpos      name="q1"   joint="j1" noise="0.01"/>
+    <accelerometer name="acc"  site="imu"/>
+    <gyro          name="gyr"  site="imu"/>
+    <force         name="ft_f" site="wrist"/>
+    <touch         name="tip"  site="pad"/>
+    <!-- the rest of the slide 9 table -->
+    <jointvel      name="qd1"  joint="j1"/>
+    <actuatorfrc   name="tau1" actuator="a1"/>
+    <torque        name="ft_t" site="wrist"/>
+    <framequat     name="base_quat" objtype="body" objname="base"/>
+    <rangefinder   name="dist" site="range"/>
+  </sensor>
+</mujoco>

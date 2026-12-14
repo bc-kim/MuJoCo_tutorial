@@ -1,0 +1,153 @@
+"""Lecture 3, slides 18-19 and slide 21 experiment 3: friction cones and grasping.
+
+A two-finger gripper squeezes a 0.3 kg cylinder with 5 N per finger
+(demo_scene.xml). Friction 1 can hold up to 10 N, far more than the 2.9 N
+weight, yet soft contact lets the cylinder creep slowly down. We measure the
+slip over 5 s for:
+
+  pyramidal (default)   elliptic   elliptic + impratio 10   + noslip_iterations
+  and the full slide-19 settings.
+
+Part 1 also loads the slide-19 MJCF snippet and prints what MuJoCo parsed.
+
+Run:   python 10_friction_cones.py           (saves a plot to outputs/)
+       python 10_friction_cones.py --show    (also opens the plot window)
+"""
+
+import argparse
+from pathlib import Path
+
+import matplotlib
+import mujoco
+import numpy as np
+
+HERE = Path(__file__).parent
+OUT = HERE / "outputs"
+OUT.mkdir(exist_ok=True)
+
+# Slide 19, as a complete model file (one box on a plane, to have something
+# to compile). solimp with 3 numbers is allowed: midpoint and power keep
+# their defaults (0.5, 2).
+SLIDE19 = """
+<mujoco>
+  <option timestep="0.002" integrator="implicitfast"
+          solver="Newton" iterations="100" tolerance="1e-8"
+          cone="elliptic" impratio="10"/>
+
+  <default>
+    <geom solref="0.01 1" solimp="0.95 0.99 0.001"
+          friction="1 0.01 0.001" condim="4"/>
+  </default>
+
+  <worldbody>
+    <geom type="plane" size="1 1 0.1"/>
+    <body pos="0 0 0.1"><freejoint/><geom type="box" size="0.1 0.1 0.1"/></body>
+  </worldbody>
+</mujoco>"""
+
+
+def run_grasp(setup, t_end=5.0):
+    """Simulate the grasp with the settings applied by `setup(m)`."""
+    m = mujoco.MjModel.from_xml_path(str(HERE / "demo_scene.xml"))
+    setup(m)
+    d = mujoco.MjData(m)
+    mujoco.mj_resetDataKeyframe(m, d, m.key("grasp").id)
+    cyl = m.body("cylinder").id
+    mujoco.mj_forward(m, d)
+    z0 = d.xpos[cyl][2]                             # 0.7 m at the start
+    ts, slip = [], []
+    while d.time < t_end:
+        mujoco.mj_step(m, d)
+        ts.append(d.time)
+        slip.append((z0 - d.xpos[cyl][2]) * 1000)
+    return np.array(ts), np.array(slip)
+
+
+def pyramidal(m):
+    pass                                            # demo_scene defaults
+
+
+def elliptic(m):
+    m.opt.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
+
+
+def elliptic_impratio(m):
+    elliptic(m)
+    m.opt.impratio = 10
+
+
+def elliptic_impratio_noslip(m):
+    elliptic_impratio(m)
+    m.opt.noslip_iterations = 3
+
+
+def pyramidal_impratio(m):
+    m.opt.impratio = 10                             # not recommended (docs)
+
+
+def slide19(m):
+    """All slide-19 settings, applied to every geom of the scene."""
+    m.opt.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
+    elliptic_impratio(m)
+    m.geom_solref[:] = [0.01, 1]
+    m.geom_solimp[:, :3] = [0.95, 0.99, 0.001]
+    m.geom_friction[:] = [1, 0.01, 0.001]
+    m.geom_condim[:] = 4
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--show", action="store_true", help="open the plot")
+    args = parser.parse_args()
+    if not args.show:
+        matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    # ----------------------------------------------------------------------
+    # 1. Slide 19 snippet
+    # ----------------------------------------------------------------------
+    print("=== Slide 19: what MuJoCo parsed ===")
+    m = mujoco.MjModel.from_xml_string(SLIDE19)
+    o = m.opt
+    print(f"timestep {o.timestep}, integrator {mujoco.mjtIntegrator(o.integrator).name},"
+          f" solver {mujoco.mjtSolver(o.solver).name}, iterations {o.iterations},"
+          f" tolerance {o.tolerance}")
+    print(f"cone {mujoco.mjtCone(o.cone).name}, impratio {o.impratio}")
+    print(f"box geom: solref {m.geom_solref[1]}, solimp {m.geom_solimp[1]},"
+          f" friction {m.geom_friction[1]}, condim {m.geom_condim[1]}")
+    default = mujoco.MjModel.from_xml_string("<mujoco/>").opt
+    print(f"MuJoCo defaults: solver {mujoco.mjtSolver(default.solver).name},"
+          f" iterations {default.iterations}, tolerance {default.tolerance}"
+          " (as the slide notes say)")
+
+    # ----------------------------------------------------------------------
+    # 2. Experiment 3: creep out of the grasp
+    # ----------------------------------------------------------------------
+    print("\n=== Experiment 3: cylinder held by 2 x 5 N, slip after 5 s ===")
+    cases = [("pyramidal (default)", pyramidal),
+             ("pyramidal + impratio 10", pyramidal_impratio),
+             ("elliptic", elliptic),
+             ("elliptic + impratio 10", elliptic_impratio),
+             ("elliptic + impratio 10 + noslip 3", elliptic_impratio_noslip),
+             ("all slide-19 settings", slide19)]
+    fig, ax = plt.subplots(figsize=(7, 4))
+    for label, setup in cases:
+        t, slip = run_grasp(setup)
+        rate = (slip[-1] - slip[len(slip) // 2]) / (t[-1] - t[len(t) // 2])
+        print(f"{label:34}: slipped {slip[-1]:6.2f} mm, creep rate {rate:6.3f} mm/s")
+        ax.plot(t, slip, label=label)
+    print("Elliptic cones with impratio 10 cut the creep ~20x; noslip removes it"
+          " almost completely.")
+    ax.set(xlabel="time [s]", ylabel="cylinder slip [mm]",
+           title="Creep out of a two-finger grasp (5 N per finger)")
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    png = OUT / "grasp_creep.png"
+    fig.savefig(png, dpi=120)
+    print(f"\nSaved {png}")
+    if args.show:
+        plt.show()
+
+
+if __name__ == "__main__":
+    main()

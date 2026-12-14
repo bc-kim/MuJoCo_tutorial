@@ -1,0 +1,77 @@
+<!--
+  Lecture 4, slide 8: tendons.
+
+  Left:  a two-joint finger (pip, dip) closed by ONE motor on a fixed tendon,
+         exactly the MJCF on the slide. Joint springs (stiffness) open it again.
+  Right: a spatial tendon used as a cable. It runs from an anchor on the
+         ceiling, over a pulley (wrapping a cylinder), down to a weight on a
+         vertical slide. range="0 0.9" with limited="true" (automatic from
+         range) means the cable can go slack but cannot get longer than 0.9 m.
+
+  python -m mujoco.viewer --mjcf=tendons.xml
+  Move the "finger" slider in the Control panel; drag the weight up with
+  Ctrl + right mouse and watch the cable go slack, then catch it.
+-->
+<mujoco model="tendons">
+  <compiler angle="radian"/>  <!-- joint ranges in rad (MJCF default is degrees) -->
+  <option timestep="0.002"/>
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+  </visual>
+
+  <worldbody>
+    <light pos="0 -1 3" dir="0 0.3 -1"/>
+    <geom name="floor" type="plane" size="2 2 0.1" rgba="0.9 0.9 0.9 1"/>
+
+    <!-- ===== Finger: palm, proximal and distal phalanx ===== -->
+    <body name="palm" pos="-0.4 0 0.6">
+      <!-- contype/conaffinity 0: the palm is welded to the world, so the
+           parent-child contact filter does not exclude it from the finger -->
+      <geom type="box" size="0.04 0.03 0.05" rgba="0.7 0.6 0.5 1" mass="0"
+            contype="0" conaffinity="0"/>
+      <body name="proximal" pos="0 0 0.05">
+        <joint name="pip" type="hinge" axis="0 1 0" range="0 1.6"
+               stiffness="0.5" damping="0.02"/>
+        <geom type="capsule" fromto="0 0 0 0 0 0.08" size="0.012" mass="0.03"/>
+        <body name="distal" pos="0 0 0.08">
+          <joint name="dip" type="hinge" axis="0 1 0" range="0 1.6"
+                 stiffness="0.5" damping="0.02"/>
+          <geom type="capsule" fromto="0 0 0 0 0 0.06" size="0.011" mass="0.02"/>
+        </body>
+      </body>
+    </body>
+
+    <!-- ===== Cable over a pulley ===== -->
+    <site name="anchor" pos="0.2 0 1.2" size="0.015"/>
+    <body name="pulley" pos="0.5 0 1.2">
+      <geom name="sheave" type="cylinder" size="0.05 0.02" zaxis="0 1 0"
+            rgba="0.3 0.3 0.8 1" contype="0" conaffinity="0"/>
+      <site name="above" pos="0 0 0.1" size="0.005"/>  <!-- wrap over the top -->
+    </body>
+    <body name="weight" pos="0.55 0 0.66">
+      <joint name="drop" type="slide" axis="0 0 1" damping="0.2"/>
+      <geom type="box" size="0.04 0.04 0.04" rgba="0.8 0.3 0.3 1" mass="1"/>
+      <site name="hook" pos="0 0 0.04" size="0.01"/>
+    </body>
+  </worldbody>
+
+  <tendon>
+    <!-- Slide 8, verbatim: a weighted sum of joint positions -->
+    <fixed name="finger">
+      <joint joint="pip" coef="1"/>
+      <joint joint="dip" coef="1"/>
+    </fixed>
+
+    <!-- A path through sites, wrapping the pulley cylinder -->
+    <spatial name="cable" range="0 0.9" width="0.004" rgba="0.1 0.1 0.1 1">
+      <site site="anchor"/>
+      <geom geom="sheave" sidesite="above"/>
+      <site site="hook"/>
+    </spatial>
+  </tendon>
+
+  <actuator>
+    <!-- Slide 8, verbatim (ctrlrange added for the viewer slider) -->
+    <motor name="finger" tendon="finger" gear="1" ctrlrange="0 1"/>
+  </actuator>
+</mujoco>

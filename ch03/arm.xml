@@ -1,0 +1,52 @@
+<!-- Lecture 3, slides 3-10: a small model in which every force term is non-zero.
+
+     - A planar two-link arm (hinges j1, j2) with motors, a joint spring and
+       damper on j1, a joint limit on j2, and an end-effector site "ee".
+     - A free box resting on the floor, so the scene always has contacts.
+     - Sensors at the position, velocity and acceleration stages.
+
+     Open it in the viewer with:  python -m mujoco.viewer --mjcf=arm.xml -->
+<mujoco model="lecture3_arm">
+  <!-- MJCF reads joint ranges in degrees unless told otherwise. We use radians,
+       so that range="-2 2" below and qpos agree. -->
+  <compiler angle="radian"/>
+  <option timestep="0.002"/>
+
+  <worldbody>
+    <light pos="0 0 3" dir="0 0 -1"/>
+    <geom name="floor" type="plane" size="1 1 0.1" rgba="0.9 0.9 0.9 1"/>
+    <geom name="pedestal" type="cylinder" size="0.05 0.22" pos="0 0 0.22" rgba="0.4 0.4 0.4 1"/>
+
+    <body name="link1" pos="0 0 0.5">
+      <!-- Spring (stiffness) and damper on the shoulder: both land in qfrc_passive. -->
+      <joint name="j1" type="hinge" axis="0 1 0" stiffness="2" damping="0.5"/>
+      <geom name="link1" type="capsule" fromto="0 0 0 0.3 0 0" size="0.03" mass="1" rgba="0.2 0.4 0.8 1"/>
+      <body name="link2" pos="0.3 0 0">
+        <!-- A joint limit: it becomes a constraint row when the joint is near +-2 rad. -->
+        <joint name="j2" type="hinge" axis="0 1 0" range="-2 2"/>
+        <geom name="link2" type="capsule" fromto="0 0 0 0.3 0 0" size="0.025" mass="0.5" rgba="0.2 0.6 0.8 1"/>
+        <site name="ee" pos="0.3 0 0" size="0.02" rgba="1 0.2 0.2 1"/>
+      </body>
+    </body>
+
+    <!-- A 1 kg box resting on the floor (half-size 0.05 m), starting 0.2 mm into it,
+         about where soft contact holds it at rest, so its contacts are active. -->
+    <body name="box" pos="0.4 0.3 0.0498">
+      <freejoint name="box_free"/>
+      <geom name="box" type="box" size="0.05 0.05 0.05" mass="1" rgba="0.8 0.4 0.2 1"/>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <motor name="m1" joint="j1" gear="1" ctrlrange="-20 20"/>
+    <motor name="m2" joint="j2" gear="1" ctrlrange="-20 20"/>
+  </actuator>
+
+  <sensor>
+    <jointpos name="j1_pos" joint="j1"/>        <!-- position stage -->
+    <framepos name="ee_pos" objtype="site" objname="ee"/>  <!-- position stage -->
+    <jointvel name="j1_vel" joint="j1"/>        <!-- velocity stage -->
+    <accelerometer name="ee_acc" site="ee"/>    <!-- acceleration stage -->
+    <actuatorfrc name="m1_frc" actuator="m1"/>  <!-- acceleration stage -->
+  </sensor>
+</mujoco>

@@ -1,0 +1,38 @@
+<mujoco model="panda mocap teleoperation">
+  <!--
+    Lecture 5, slide 9: a mocap body and a weld that pulls the hand to it.
+    Same Panda, box and goal as pick_place_scene.xml (PANDA_DIR is replaced
+    by panda_scene.py at load time).
+  -->
+  <include file="PANDA_DIR/scene.xml"/>
+  <compiler meshdir="PANDA_DIR/assets"/>
+  <option cone="elliptic" impratio="10"/>
+
+  <worldbody>
+    <!-- Slide 9: a mocap body is moved by your code, not by physics.
+         contype/conaffinity 0: the marker never collides with anything. -->
+    <body name="target" mocap="true" pos="0.5 0 0.4">
+      <geom type="sphere" size=".02" contype="0"
+            conaffinity="0" rgba="1 .5 0 .5"/>
+    </body>
+
+    <body name="box" pos="0.5 0 0.025">
+      <freejoint name="box_free"/>
+      <geom name="box" type="box" size="0.025 0.025 0.025" mass="0.1"
+            friction="1 0.005 0.0001" rgba="0.85 0.3 0.2 1"/>
+    </body>
+    <site name="goal" pos="0.35 -0.35 0.001" type="cylinder" size="0.04 0.001"
+          rgba="0.1 0.8 0.2 0.6"/>
+  </worldbody>
+
+  <equality>
+    <!-- Slide 9 writes <weld body1="target" body2="hand"/>. Without relpose,
+         MuJoCo keeps the relative pose the two bodies have in the model's
+         reference configuration (qpos0, all joints at 0: arm pointing straight
+         up), so the hand would follow the target with a fixed offset of about
+         half a metre instead of going to it. relpose="0 0 0 1 0 0 0" welds
+         the hand frame ONTO the target frame: same position and orientation.
+         (mocap_teleop.py also offsets the target to the fingertip centre.) -->
+    <weld name="grab" body1="target" body2="hand" relpose="0 0 0 1 0 0 0"/>
+  </equality>
+</mujoco>

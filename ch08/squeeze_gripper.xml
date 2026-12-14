@@ -1,0 +1,16 @@
+<mujoco model="squeeze_gripper">
+  <!-- Lecture 8, slide 18: the parallel gripper of squeeze_flex.xml on its own,
+       for Genesis (08_genesis_squeeze.py). Two pads on slide joints along x;
+       each joint position is the x position of the pad's inner face.
+       Genesis sets the PD gains in Python, so there are no actuators here. -->
+  <worldbody>
+    <body name="pad_left" pos="0 0 .05">
+      <joint name="left" type="slide" axis="1 0 0" range="-.1 0"/>
+      <geom type="box" size=".01 .06 .048" pos="-.01 0 0" mass=".5" rgba=".5 .5 .55 1"/>
+    </body>
+    <body name="pad_right" pos="0 0 .05">
+      <joint name="right" type="slide" axis="1 0 0" range="0 .1"/>
+      <geom type="box" size=".01 .06 .048" pos=".01 0 0" mass=".5" rgba=".5 .5 .55 1"/>
+    </body>
+  </worldbody>
+</mujoco>

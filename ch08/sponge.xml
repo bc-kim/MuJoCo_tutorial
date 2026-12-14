@@ -1,0 +1,29 @@
+<mujoco model="sponge">
+  <!-- Lecture 8, slide 6: a soft, sponge-like cube made with flexcomp.
+       The <option> and <flexcomp> lines are exactly the slide's; the floor,
+       light and visual settings are added so there is something to land on. -->
+  <option integrator="discrete"/>
+
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+  </visual>
+
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1=".2 .3 .4" rgb2=".3 .4 .5"
+             width="300" height="300"/>
+    <material name="grid" texture="grid" texrepeat="8 8" reflectance=".1"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 2" dir="0 0 -1"/>
+    <geom name="floor" type="plane" size="1 1 .1" material="grid"/>
+
+    <!-- 6 x 6 x 6 points, 2 cm apart: a 10 cm cube centred at z = 0.2 m. -->
+    <flexcomp name="sponge" type="grid" dim="3"
+              count="6 6 6" spacing=".02 .02 .02"
+              pos="0 0 .2" radius=".004" mass=".2" rgba=".9 .7 .2 1">
+      <elasticity young="5e4" poisson="0.3" damping="0.002"/>
+      <contact selfcollide="none" solref="0.01 1"/>
+    </flexcomp>
+  </worldbody>
+</mujoco>

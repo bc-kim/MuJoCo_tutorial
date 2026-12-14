@@ -1,0 +1,108 @@
+"""Lecture 6, slides 5-6: the actor, the critic, the advantage and PPO's clipping.
+
+Looks inside a Stable-Baselines3 PPO model for the ReachEnv:
+
+  1. The two networks (slide 5): actor = observation -> mean action + spread,
+     critic = observation -> one number, the expected reward still to come.
+  2. Exploration: sampling from the spread vs the deterministic action.
+  3. One round of collect / judge / nudge (slide 6), then measure how much
+     each action's probability actually changed. The clip range of 0.2 is
+     the "about 20%" of slide 6.
+  4. If 06_train_reach.py has been run: the spread after training.
+
+Run:   python 04_actor_critic.py
+"""
+
+from pathlib import Path
+
+import numpy as np
+import torch
+from stable_baselines3 import PPO
+from stable_baselines3.common.env_util import make_vec_env
+
+from reach_env import make_reach_env
+
+HERE = Path(__file__).parent
+OUT = HERE / "outputs"
+
+
+def main():
+    torch.manual_seed(0)
+    env = make_vec_env(make_reach_env, n_envs=8, seed=0)   # actions in [-1, 1]
+    model = PPO("MlpPolicy", env, n_steps=256, batch_size=256, seed=0,
+                device="cpu", verbose=0)
+    policy = model.policy
+
+    # ----------------------------------------------------------------------
+    # 1. Two networks (slide 5)
+    # ----------------------------------------------------------------------
+    print("=== 1. Actor and critic in SB3's MlpPolicy ===")
+    print("actor : obs(17) -> policy_net -> action_net -> mean of 7 actions")
+    print(f"        policy_net = {policy.mlp_extractor.policy_net}")
+    print(f"        action_net = {policy.action_net}")
+    print(f"        plus a learned spread: log_std = {policy.log_std.data.numpy()}")
+    print("critic: obs(17) -> value_net -> 1 number")
+    print(f"        value_net  = {policy.mlp_extractor.value_net}  -> {policy.value_net}")
+    print("Two separate 64-64 networks. Only the actor is deployed on the robot.")
+
+    # ----------------------------------------------------------------------
+    # 2. Exploration: sampling vs the most likely action
+    # ----------------------------------------------------------------------
+    print("\n=== 2. One observation, five sampled actions (first 3 joints, clipped to [-1, 1]) ===")
+    obs = env.reset()[:1]
+    for _ in range(5):
+        a, _ = model.predict(obs, deterministic=False)
+        print(f"  sampled       {np.round(a[0, :3], 2)}")
+    a, _ = model.predict(obs, deterministic=True)
+    print(f"  deterministic {np.round(a[0, :3], 2)}   <- the mean, what you deploy")
+    with torch.no_grad():
+        v = policy.predict_values(torch.as_tensor(obs, dtype=torch.float32))
+    print(f"critic's value of this state before training: {v.item():.2f}"
+          " (meaningless until trained)")
+
+    # ----------------------------------------------------------------------
+    # 3. Collect, judge, nudge: one PPO iteration (slide 6)
+    # ----------------------------------------------------------------------
+    print("\n=== 3. One PPO iteration: 8 envs x 256 steps = 2048 samples ===")
+    model.learn(total_timesteps=2048)          # one collect + one update
+    buf = model.rollout_buffer                 # the experience just used
+    adv = buf.advantages.flatten()
+    # The untrained critic predicts about 0 while every reward is negative, so
+    # the raw advantages are almost all negative. PPO (normalize_advantage=True)
+    # centres them per batch, so "better or worse" is relative to the batch.
+    adv = (adv - adv.mean()) / (adv.std() + 1e-8)
+    print(f"Judge: normalized advantage > 0 (better than expected) for "
+          f"{(adv > 0).mean() * 100:.0f}% of the actions")
+
+    obs_t = torch.as_tensor(buf.observations.reshape(-1, 17), dtype=torch.float32)
+    act_t = torch.as_tensor(buf.actions.reshape(-1, 7), dtype=torch.float32)
+    with torch.no_grad():
+        _, logp_new, _ = policy.evaluate_actions(obs_t, act_t)
+    ratio = torch.exp(logp_new - torch.as_tensor(buf.log_probs.flatten())).numpy()
+    better = adv > 0
+    print(f"Nudge: probability ratio new/old policy, clip range = {model.clip_range(1):.1f}")
+    print(f"  better-than-expected actions: mean ratio {ratio[better].mean():.3f}")
+    print(f"  worse-than-expected actions : mean ratio {ratio[~better].mean():.3f}")
+    print(f"  ratio range {ratio.min():.2f} .. {ratio.max():.2f}; "
+          f"outside [0.8, 1.2]: {np.mean(np.abs(ratio - 1) > 0.2) * 100:.1f}% of samples")
+    print("Clipping removes the incentive to push a ratio beyond 1 +- 0.2; it is not")
+    print("a hard limit, so some ratios end outside the band (watch train/clip_fraction")
+    print("and train/approx_kl in the SB3 log).")
+
+    # ----------------------------------------------------------------------
+    # 4. The spread after training (slide 5 notes)
+    # ----------------------------------------------------------------------
+    trained = OUT / "ppo_reach_fixed.zip"
+    print("\n=== 4. Action spread (std) before and after training ===")
+    print(f"  new policy    : {np.exp(policy.log_std.data.numpy()).round(2)}")
+    if trained.exists():
+        m2 = PPO.load(trained, device="cpu")
+        print(f"  trained policy: {np.exp(m2.policy.log_std.data.numpy()).round(2)}")
+        print("  The policy became confident and explores much less.")
+    else:
+        print("  (run 06_train_reach.py first to compare with a trained policy)")
+    env.close()
+
+
+if __name__ == "__main__":
+    main()

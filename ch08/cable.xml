@@ -1,0 +1,30 @@
+<mujoco model="cable">
+  <!-- Lecture 8, slide 10: a cable as a one-dimensional flex.
+       The <option> and <flexcomp> lines are exactly the slide's. Added: a
+       floor, a light and a colour. See 03_cable.py: as written, this cable
+       has no stretching stiffness; add <edge equality="true"/>. -->
+  <option integrator="discrete"/>
+
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+  </visual>
+
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1=".2 .3 .4" rgb2=".3 .4 .5"
+             width="300" height="300"/>
+    <material name="grid" texture="grid" texrepeat="8 8" reflectance=".1"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 2" dir="0 0 -1"/>
+    <geom name="floor" type="plane" pos="0 0 -1.2" size="2 2 .1" material="grid"/>
+
+    <!-- 41 points 2.5 cm apart: a 1 m cable from x = -0.5 to x = 0.5. -->
+    <flexcomp name="cable" type="grid" dim="1"
+        count="41 1 1" spacing=".025 .025 .025"
+        pos="0 0 .5" radius=".005" mass=".05" rgba=".8 .25 .15 1">
+      <elasticity young="1e7" poisson="0.3"/>
+      <pin id="0"/>
+    </flexcomp>
+  </worldbody>
+</mujoco>

@@ -1,0 +1,35 @@
+<mujoco model="panda pick and place">
+  <!--
+    Lecture 5 scene: the Franka Panda from MuJoCo Menagerie, a box to pick up
+    and a green target marker where it should be placed.
+
+    PANDA_DIR is a placeholder. panda_scene.py replaces it with the absolute
+    path of the Menagerie folder (from robot_descriptions) before loading, so
+    this file works wherever the Menagerie is cached. The second <compiler>
+    tells MuJoCo where the Panda's meshes are, because relative mesh paths in
+    an included file are resolved from the main file's folder.
+
+    Things that cannot be written in this file, because they change bodies or
+    geoms defined inside panda.xml, are added in panda_scene.py with MjSpec:
+      * a "tcp" site (tool centre point) between the fingertips
+      * condim and friction of the fingertip pads (slide 10)
+  -->
+  <include file="PANDA_DIR/scene.xml"/>
+  <compiler meshdir="PANDA_DIR/assets"/>
+
+  <!-- Slide 10: elliptic friction cones and a high impratio reduce creep. -->
+  <option cone="elliptic" impratio="10"/>
+
+  <worldbody>
+    <!-- A 5 cm cube of 100 g. The Panda's fingers open to 8 cm. -->
+    <body name="box" pos="0.5 0 0.025">
+      <freejoint name="box_free"/>
+      <geom name="box" type="box" size="0.025 0.025 0.025" mass="0.1"
+            friction="1 0.005 0.0001" rgba="0.85 0.3 0.2 1"/>
+    </body>
+
+    <!-- Place target: a site has no collision, it only marks the spot. -->
+    <site name="goal" pos="0.35 -0.35 0.001" type="cylinder" size="0.04 0.001"
+          rgba="0.1 0.8 0.2 0.6"/>
+  </worldbody>
+</mujoco>

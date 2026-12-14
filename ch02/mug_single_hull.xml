@@ -1,0 +1,32 @@
+<!-- Lecture 2, slides 17-18 and 23 (Model A): the mug with a single convex hull.
+     Needs outputs/mug.obj: run  python mug.py  (or any of scripts 10-12) first.
+     Open it in the viewer with:  python -m mujoco.viewer --mjcf=mug_single_hull.xml
+     In the viewer: Rendering > Convex Hull shows the hull MuJoCo collides with,
+     and Rendering > Contact Point shows the contacts. The ball comes to rest on
+     the hull, above the opening. -->
+<mujoco model="mug_single_hull">
+  <compiler meshdir="outputs"/>
+  <option timestep="0.002"/>
+
+  <asset>
+    <!-- maxhullvert="-1" (default) keeps every hull vertex. Set e.g. 32 to
+         make collision with a detailed mesh cheaper. -->
+    <mesh name="mug" file="mug.obj"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 1.5" dir="0 0 -1"/>
+    <geom name="floor" type="plane" size="0.5 0.5 0.01" rgba=".9 .9 .9 1"/>
+
+    <!-- The mug is fixed to the world (no joint). One geom does both jobs:
+         it is rendered as the full mesh and collides as the convex hull. -->
+    <body name="mug">
+      <geom name="mug" type="mesh" mesh="mug" rgba=".95 .85 .6 1"/>
+    </body>
+
+    <body name="ball" pos="0 0 0.2">
+      <freejoint/>
+      <geom name="ball" type="sphere" size="0.015" rgba=".8 .2 .2 1"/>
+    </body>
+  </worldbody>
+</mujoco>

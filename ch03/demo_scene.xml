@@ -1,0 +1,82 @@
+<!-- Lecture 3, slide 21: one scene, three failures.
+
+     A stack of three boxes on a table, and a two-finger gripper that holds a
+     cylinder in the air by squeezing it. 11_demo_three_failures.py changes one
+     setting at a time (time step, solref, friction cone) and measures the effect.
+
+     Open it in the viewer with:  python -m mujoco.viewer --mjcf=demo_scene.xml
+     (In the viewer: Rendering tab, turn on "Contact Point" and "Contact Force".) -->
+<mujoco model="lecture3_demo">
+  <!-- Default MuJoCo settings, written out so they are easy to find and change. -->
+  <option timestep="0.002" integrator="Euler" cone="pyramidal"/>
+
+  <visual>
+    <!-- Smaller contact-force arrows: 1 N is drawn as 5 mm. -->
+    <map force="0.005"/>
+    <scale contactwidth="0.05" contactheight="0.01" forcewidth="0.02"/>
+  </visual>
+
+  <default>
+    <geom rgba="0.7 0.7 0.7 1"/>
+    <default class="stackbox">
+      <geom type="box" size="0.05 0.05 0.05" mass="1" rgba="0.8 0.4 0.2 1"/>
+    </default>
+    <default class="finger">
+      <geom type="box" size="0.01 0.02 0.06" mass="0.1" rgba="0.2 0.4 0.8 1"/>
+      <joint type="slide" axis="0 1 0" damping="5" range="-0.08 0.08"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <light pos="0 0 3" dir="0 0 -1"/>
+    <geom name="floor" type="plane" size="2 2 0.1" rgba="0.9 0.9 0.9 1"/>
+
+    <!-- The table top is a static box: its upper face is at z = 0.4 m. -->
+    <geom name="table" type="box" pos="0 0 0.2" size="0.3 0.3 0.2"/>
+
+    <!-- Three 1 kg boxes, half-size 0.05 m, placed exactly touching. -->
+    <body name="box1" pos="0 0 0.45">
+      <freejoint/>
+      <geom name="box1" class="stackbox"/>
+    </body>
+    <body name="box2" pos="0 0 0.55">
+      <freejoint/>
+      <geom name="box2" class="stackbox"/>
+    </body>
+    <body name="box3" pos="0 0 0.65">
+      <freejoint/>
+      <geom name="box3" class="stackbox"/>
+    </body>
+
+    <!-- Gripper: a fixed palm and two fingers that slide along y.
+         A motor on each finger pushes it towards the cylinder. -->
+    <body name="palm" pos="0.7 0 0.7">
+      <geom name="palm" type="box" size="0.03 0.08 0.01" pos="0 0 0.07" rgba="0.3 0.3 0.3 1"/>
+      <body name="finger_left" pos="0 0.05 0">
+        <joint name="left" class="finger"/>
+        <geom name="finger_left" class="finger"/>
+      </body>
+      <body name="finger_right" pos="0 -0.05 0">
+        <joint name="right" class="finger" axis="0 -1 0"/>
+        <geom name="finger_right" class="finger"/>
+      </body>
+    </body>
+
+    <!-- The cylinder (0.3 kg) sits between the fingers, touching both. -->
+    <body name="cylinder" pos="0.7 0 0.7">
+      <freejoint/>
+      <geom name="cylinder" type="cylinder" size="0.03 0.05" mass="0.3" rgba="0.2 0.7 0.3 1"/>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <!-- ctrl is the squeezing force in newtons; positive closes the finger. -->
+    <motor name="left" joint="left" gear="-1" ctrlrange="0 20"/>
+    <motor name="right" joint="right" gear="-1" ctrlrange="0 20"/>
+  </actuator>
+
+  <keyframe>
+    <!-- Fingers touching the cylinder and squeezing it with 5 N each. -->
+    <key name="grasp" qpos="0 0 0.45 1 0 0 0  0 0 0.55 1 0 0 0  0 0 0.65 1 0 0 0  0 0  0.7 0 0.7 1 0 0 0" ctrl="5 5"/>
+  </keyframe>
+</mujoco>

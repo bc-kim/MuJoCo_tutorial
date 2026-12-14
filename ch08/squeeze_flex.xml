@@ -1,0 +1,52 @@
+<mujoco model="squeeze_flex">
+  <!-- Lecture 8, slide 18: an 8 cm soft cube squeezed by a parallel gripper.
+       Material as on slide 6 (young 5e4 Pa, poisson 0.3), density 500 kg/m^3.
+       The same pads are in squeeze_gripper.xml, which Genesis loads. -->
+  <option integrator="discrete" timestep="0.002"/>
+
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+  </visual>
+
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1=".2 .3 .4" rgb2=".3 .4 .5"
+             width="300" height="300"/>
+    <material name="grid" texture="grid" texrepeat="8 8" reflectance=".1"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 2" dir="0 0 -1"/>
+    <light pos="1 -1 1" dir="-1 1 -1" diffuse=".4 .4 .4"/>
+    <geom name="floor" type="plane" size="1 1 .1" material="grid"/>
+
+    <!-- 7 x 7 x 7 points, 8 cm / 6 apart: an 8 cm cube resting on the floor
+         (the flex radius lifts it by about 4 mm). Total mass 0.256 kg. -->
+    <flexcomp name="cube" type="grid" dim="3" count="7 7 7"
+              spacing=".013333 .013333 .013333" pos="0 0 .044"
+              radius=".004" mass=".256" rgba=".9 .7 .2 1">
+      <elasticity young="5e4" poisson="0.3" damping="0.002"/>
+      <contact selfcollide="none" solref="0.004 1" friction="1"/>
+    </flexcomp>
+
+    <!-- Parallel gripper: two pads on slide joints along x. The joint
+         position is the x position of the pad's inner face. -->
+    <body name="pad_left" pos="0 0 .05">
+      <joint name="left" type="slide" axis="1 0 0" range="-.1 0"/>
+      <geom type="box" size=".01 .06 .048" pos="-.01 0 0" mass=".5" rgba=".5 .5 .55 1"/>
+    </body>
+    <body name="pad_right" pos="0 0 .05">
+      <joint name="right" type="slide" axis="1 0 0" range="0 .1"/>
+      <geom type="box" size=".01 .06 .048" pos=".01 0 0" mass=".5" rgba=".5 .5 .55 1"/>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <!-- Stiff position servos: the discrete integrator treats kp implicitly. -->
+    <position name="left" joint="left" kp="2e5" dampratio="1" ctrlrange="-.1 0"/>
+    <position name="right" joint="right" kp="2e5" dampratio="1" ctrlrange="0 .1"/>
+  </actuator>
+
+  <keyframe>
+    <key name="open" qpos="0" ctrl="-.06 .06"/>
+  </keyframe>
+</mujoco>

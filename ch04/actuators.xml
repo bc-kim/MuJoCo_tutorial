@@ -1,0 +1,54 @@
+<!--
+  Lecture 4, slides 3-5: the three actuators from slide 5, each on its own joint.
+
+    shoulder  motor     ctrl is a torque command, gear 100  -> up to +-100 N*m
+    elbow     position  ctrl is a target angle [rad], built-in PD loop
+    wheel     velocity  ctrl is a target speed [rad/s]
+
+  Open it and move the sliders in the Control panel on the right:
+    python -m mujoco.viewer --mjcf=actuators.xml
+-->
+<mujoco model="actuator zoo">
+  <compiler angle="radian"/>  <!-- joint ranges in rad (MJCF default is degrees) -->
+  <option timestep="0.002"/>
+
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+  </visual>
+
+  <default>
+    <geom rgba="0.6 0.6 0.7 1"/>
+    <joint damping="0.5"/>
+  </default>
+
+  <worldbody>
+    <light pos="0 -1 3" dir="0 0.3 -1"/>
+    <geom name="floor" type="plane" size="2 2 0.1" rgba="0.9 0.9 0.9 1"/>
+
+    <!-- j1: a 0.5 m arm swinging about y, driven by a geared motor -->
+    <body name="upper_arm" pos="-0.8 0 1.2">
+      <joint name="j1" type="hinge" axis="0 1 0"/>
+      <geom type="capsule" fromto="0 0 0  0.5 0 0" size="0.04" mass="2"/>
+    </body>
+
+    <!-- j2: the same arm, held by a position servo -->
+    <body name="forearm" pos="0 0 1.2">
+      <joint name="j2" type="hinge" axis="0 1 0" range="-2.6 2.6"/>
+      <geom type="capsule" fromto="0 0 0  0.5 0 0" size="0.04" mass="2"/>
+    </body>
+
+    <!-- j3: a wheel spinning about y, held off the ground -->
+    <body name="wheel" pos="0.9 0 0.5">
+      <joint name="j3" type="hinge" axis="0 1 0"/>
+      <geom type="cylinder" size="0.2 0.03" zaxis="0 1 0" mass="1"/>
+      <geom type="box" size="0.18 0.035 0.02" rgba="0.8 0.3 0.3 1" mass="0"/>
+    </body>
+  </worldbody>
+
+  <!-- Slide 5, verbatim. d.ctrl[0], [1], [2] follow this order. -->
+  <actuator>
+    <motor    name="shoulder" joint="j1" gear="100" ctrlrange="-1 1"/>
+    <position name="elbow"    joint="j2" kp="200" kv="20" ctrlrange="-2.6 2.6"/>
+    <velocity name="wheel"    joint="j3" kv="10"/>
+  </actuator>
+</mujoco>
