@@ -313,6 +313,8 @@ def show_viewer(speed):
 
             # Overlays OUTSIDE v.lock() (inside it they deadlock the viewer).
             done = d.time >= T_VIEW - 1e-9
+            if not v.is_running():   # window closed: the call would wait forever
+                break
             v.set_texts([
                 (vh.FONT, vh.GRID.mjGRID_TOPLEFT, *panel()),
                 (vh.FONT, vh.GRID.mjGRID_BOTTOMLEFT,
@@ -320,6 +322,8 @@ def show_viewer(speed):
             ])
             vp = v.viewport
             if vp is not None and vp.width > 0:
+                if not v.is_running():   # window closed: the call would wait forever
+                    break
                 v.set_figures(vh.right_column(vp, [fig_z, fig_s]))
             vh.sleep_until(frame_start, STEPS_PER_FRAME * m.opt.timestep, speed)
 

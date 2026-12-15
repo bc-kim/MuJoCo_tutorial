@@ -193,11 +193,15 @@ def show_overlays(v, texts, figures=()):
     figures: MjvFigures stacked from the bottom-right corner upwards, each a
              quarter of the window wide and high.
     """
+    if not v.is_running():   # window closed: the call would wait forever
+        return
     v.set_texts([(FONT, g, a, b) for g, a, b in texts])
     vp = v.viewport
     if figures and vp is not None and vp.width > 0:
         w, h = vp.width // 4, vp.height // 4
         x = vp.left + vp.width - w
+        if not v.is_running():   # window closed: the call would wait forever
+            return
         v.set_figures([(mujoco.MjrRect(x, vp.bottom + i * h, w, h), f)
                        for i, f in enumerate(figures)])
 

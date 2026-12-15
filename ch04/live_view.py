@@ -357,6 +357,8 @@ def run(m, d, *, tick, reset, sim_dt, speed=1.0, draw=None, panels=None,
             texts = [(FONT, g, l, r) for g, l, r in (panels() if panels else [])]
             texts.append((FONT, GRID.mjGRID_BOTTOMLEFT, "\n".join(left),
                           "\n".join(right)))
+            if not v.is_running():   # window closed: the call would wait forever
+                break
             v.set_texts(texts)
 
             vp = v.viewport
@@ -377,8 +379,12 @@ def run(m, d, *, tick, reset, sim_dt, speed=1.0, draw=None, panels=None,
                     else:
                         figs.append((rect, item))
                 if figs:
+                    if not v.is_running():   # window closed: the call would wait forever
+                        break
                     v.set_figures(figs)
                 if imgs:
+                    if not v.is_running():   # window closed: the call would wait forever
+                        break
                     v.set_images(imgs)
 
             remaining = frame_wall - (time.perf_counter() - frame_start)

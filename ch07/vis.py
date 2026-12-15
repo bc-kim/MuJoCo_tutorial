@@ -266,11 +266,15 @@ def overlay(v, texts, figures=()):
     texts:   [(gridpos, labels, values), ...]
     figures: MjvFigures, stacked bottom-up in the right column, each a
              quarter of the window wide and high."""
+    if not v.is_running():   # window closed: the call would wait forever
+        return
     v.set_texts([(FONT, pos, a, b) for pos, a, b in texts])
     vp = v.viewport
     if figures and vp is not None and vp.width > 0:
         w, h = vp.width // 4, vp.height // 4
         x = vp.left + vp.width - w
+        if not v.is_running():   # window closed: the call would wait forever
+            return
         v.set_figures([(mujoco.MjrRect(x, vp.bottom + k * h, w, h), f)
                        for k, f in enumerate(figures)])
 

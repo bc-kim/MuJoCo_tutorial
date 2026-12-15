@@ -235,11 +235,15 @@ def overlay(v, texts, figures=(), fig_w=0.25, fig_h=0.25):
              fig_w x fig_h of the viewport.
     """
     font = mujoco.mjtFontScale.mjFONTSCALE_150
+    if not v.is_running():   # window closed: the call would wait forever
+        return
     v.set_texts([(font, _GRID[w], a, b) for w, a, b in texts])
     vp = v.viewport
     if figures and vp is not None and vp.width > 0:
         w, h = int(vp.width * fig_w), int(vp.height * fig_h)
         x = vp.left + vp.width - w
+        if not v.is_running():   # window closed: the call would wait forever
+            return
         v.set_figures([(mujoco.MjrRect(x, vp.bottom + i * h, w, h), f)
                        for i, f in enumerate(figures)])
 

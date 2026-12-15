@@ -131,11 +131,15 @@ def show_overlays(v, texts, figures=(), fig_w=4, fig_h=3):
     """Set the text panels and stack the figures in the right column,
     from the bottom up, each 1/fig_w of the width and 1/fig_h of the height.
     Call after v.sync(), outside v.lock()."""
+    if not v.is_running():   # window closed: the call would wait forever
+        return
     v.set_texts(list(texts))
     vp = v.viewport
     if figures and vp is not None and vp.width > 0:
         w, h = vp.width // fig_w, vp.height // fig_h
         x = vp.left + vp.width - w
+        if not v.is_running():   # window closed: the call would wait forever
+            return
         v.set_figures([(mujoco.MjrRect(x, vp.bottom + i * h, w, h), f)
                        for i, f in enumerate(figures)])
 

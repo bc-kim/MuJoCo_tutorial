@@ -407,10 +407,14 @@ def run_viewer(m, d, *, advance, reset, single=None, draw=None, panels=None,
             texts = [(FONT, gp, left, right)
                      for gp, left, right in (panels() if panels else [])]
             texts.append((FONT, GRID.mjGRID_BOTTOMLEFT, *help_))
+            if not v.is_running():   # window closed: the call would wait forever
+                break
             v.set_texts(texts)
             figs = figures() if figures else []
             vp = v.viewport
             if figs and vp is not None and vp.width > 0:
+                if not v.is_running():   # window closed: the call would wait forever
+                    break
                 v.set_figures(figure_rects(vp, figs))
 
             remaining = frame_dt - (time.perf_counter() - frame_start)
