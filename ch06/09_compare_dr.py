@@ -16,10 +16,22 @@ Test conditions (slide 21, adapted to the reaching arm):
     Push of 30 N for 0.1 s   on the hand, 0.2 s into the episode
     Action delay 40 ms       2 policy steps, the top of the training range
 
+After the table, two windows open:
+  1. Matplotlib: the success rates as a bar chart (also saved as PNG).
+  2. MuJoCo viewer: the fixed policy (blue) and the randomized policy
+     (orange) side by side, on the same goal, under the condition you pick
+     with keys 1-5 (1 nominal, 2 mass, 3 motor, 4 push, 5 delay). The panel
+     counts the successes of each policy under each condition; the plot
+     shows both distances against the 1 cm line. Press 5 to watch the
+     fixed policy oscillate under a 40 ms delay.
+     Space pauses, Right arrow does one policy step (20 ms) while paused,
+     Backspace starts the next episode, D switches deterministic / sampled.
+
 Run:   python 06_train_reach.py && python 06_train_reach.py --randomize --name dr
        python 09_compare_dr.py               (50 episodes per cell)
        python 09_compare_dr.py --episodes 10 (the slide's 10 episodes, quicker)
        python 09_compare_dr.py --fixed fixed_10m --dr dr_10m   (longer-trained pair)
+       python 09_compare_dr.py --no-window   (table and saved plot only)
 """
 
 import argparse
@@ -63,10 +75,13 @@ def main():
     parser.add_argument("--episodes", type=int, default=50)
     parser.add_argument("--fixed", default="fixed", help="run name of the fixed policy")
     parser.add_argument("--dr", default="dr", help="run name of the randomized policy")
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="table and saved plot only, no windows")
+    parser.add_argument("--show", action="store_true",
+                        help="(old flag, ignored: windows open unless --no-window)")
     args = parser.parse_args()
     tag = "" if (args.fixed, args.dr) == ("fixed", "dr") else f"_{args.fixed}_vs_{args.dr}"
-    if not args.show:
+    if args.no_window:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -112,8 +127,15 @@ def main():
     png = OUT / f"compare_dr{tag}.png"
     fig.savefig(png, dpi=120)
     print(f"Saved {png}")
-    if args.show:
+    if not args.no_window:
+        print("\nClose the plot to watch both policies side by side in the viewer.")
         plt.show()
+        from viz import play_reach
+
+        play_reach([(f"fixed ({args.fixed})", models["fixed"]),
+                    (f"randomized ({args.dr})", models["dr"])],
+                   conditions=CONDITIONS, seed0=50_000,
+                   title="slide 21: fixed (blue) vs randomized (orange)")
 
 
 if __name__ == "__main__":

@@ -15,9 +15,16 @@ jit-compiled program (Brax's JAX PPO, as used by MuJoCo Playground).
 Outputs: outputs/<env>_params.pkl (policy weights, for 06 and 09),
          outputs/<env>_reward.png (reward curve).
 
-Run:   python 07_train_ppo.py --smoke                (Windows / CPU, ~3 min)
+When training has finished, a matplotlib window shows the learning curve
+(eval reward against environment steps) and the training progress against
+wall time (the first point includes compilation). Nothing is drawn during
+training, so the window never slows it down. Then try the policy with
+06_playground_rollout.py (viewer) or 09_sim_to_sim.py.
+
+Run:   python 07_train_ppo.py --smoke                (Windows / CPU, ~1 min)
        python 07_train_ppo.py                        (Linux GPU, full run)
        python 07_train_ppo.py --timesteps 20000000   (Linux GPU, short run)
+       python 07_train_ppo.py --smoke --no-window    (no window, files only)
 """
 
 import argparse
@@ -44,9 +51,12 @@ def main():
                         help="MJX back end (default: the env's own; "
                              "jax with --smoke)")
     parser.add_argument("--no-randomization", action="store_true")
-    parser.add_argument("--show", action="store_true")
+    parser.add_argument("--no-window", action="store_true",
+                        help="save the plot only, no window")
+    parser.add_argument("--show", action="store_true",
+                        help="(default now; kept for old command lines)")
     args = parser.parse_args()
-    if not args.show:
+    if args.no_window:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -181,17 +191,28 @@ def main():
     with open(OUT / f"{tag}_history.json", "w") as f:
         json.dump(history, f)
 
-    fig, ax = plt.subplots(figsize=(6, 4))
+    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(11, 4))
     if history:
-        s, r, _ = zip(*history)
+        s, r, t = zip(*history)
         ax.plot(s, r, "o-")
+        ax2.plot((0,) + t, (0,) + s, "o-", color="#d9534f")
+        ax2.axvspan(0, t[0], color="gray", alpha=0.15)
+        ax2.text(t[0] / 2, max(s) * 0.5, "jit\ncompile", ha="center",
+                 fontsize=9, color="dimgray")
+        if len(history) > 1 and t[-1] > t[1]:
+            ax2.set_title(f"{(s[-1] - s[1]) / (t[-1] - t[1]):,.0f} env steps/s"
+                          " after compilation", loc="left", fontsize=10)
     ax.set(xlabel="environment steps", ylabel="eval episode reward",
            title=f"{args.env}{' (smoke test)' if args.smoke else ''}")
-    ax.grid(alpha=0.3)
+    ax2.set(xlabel="wall time [s]", ylabel="environment steps")
+    for a in (ax, ax2):
+        a.grid(alpha=0.3)
     fig.tight_layout()
     fig.savefig(OUT / f"{tag}_reward.png", dpi=120)
     print(f"Saved {OUT / f'{tag}_params.pkl'} and {tag}_reward.png")
-    if args.show:
+    if not args.no_window:
+        print("Next: python 06_playground_rollout.py   (watch the policy in "
+              "the viewer)")
         plt.show()
 
 

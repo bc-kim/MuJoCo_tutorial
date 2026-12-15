@@ -13,8 +13,20 @@ Printed: the slide-18 table entries for Flex (shape under squeeze, recovery,
 contact stability, time per simulated second). 08_genesis_squeeze.py does
 the same with Genesis MPM and prints both columns side by side.
 
-Run:   python 05_flex_squeeze.py              (experiments, then the viewer)
-       python 05_flex_squeeze.py --headless   (no window)
+After the terminal output two windows open:
+  1. MuJoCo viewer: A, B and C squeezed side by side (one model, three
+     cubes, three grippers; left to right A, B, C). A panel shows the pad
+     gap, cube width and height, grip force and inverted tetrahedra of each;
+     live plots show grip force vs squeeze (closing and opening: the area
+     between them is the energy lost) and the cube width over time.
+     Space pauses, Right arrow steps one frame while paused, Backspace
+     starts the squeeze again.
+  2. Matplotlib: the same force and width curves from the terminal runs
+     (also saved to outputs/05_flex_squeeze.png).
+
+Run:   python 05_flex_squeeze.py               (experiments, then windows)
+       python 05_flex_squeeze.py --speed 0.25  (slow-motion viewer)
+       python 05_flex_squeeze.py --no-window   (terminal and files only)
 """
 
 import argparse
@@ -23,10 +35,13 @@ import shutil
 import time
 from pathlib import Path
 
+import matplotlib
 import mediapy as media
 import mujoco
 import mujoco.viewer
 import numpy as np
+
+import viewer_helpers as vh
 
 if shutil.which("ffmpeg") is None:
     import imageio_ffmpeg
@@ -74,6 +89,15 @@ def tet_volumes(m, d):
     return np.einsum("ij,ij->i", np.cross(b - a, c - a), q - a) / 6
 
 
+def pad_force(m, d, geom):
+    """Total contact normal force on one pad geom [N] (the grip force)."""
+    total, f6 = 0.0, np.zeros(6)
+    for i in np.flatnonzero((d.contact.geom[:d.ncon] == geom).any(axis=1)):
+        mujoco.mj_contactForce(m, d, i, f6)
+        total += f6[0]
+    return total
+
+
 def build(variant):
     if variant == "A":
         return mujoco.MjModel.from_xml_string(XML)
@@ -100,7 +124,10 @@ def squeeze(m, render=True):
     renderer = mujoco.Renderer(m, 320, 427) if render else None
     frames, fps = [], 30
     r = {"speed_hold": 0.0}
+    trace = {"t": [], "gap": [], "force": [], "width": []}
+    pad_geom = m.body_geomadr[m.body("pad_right").id]
     physics_time = 0.0
+    step = 0
     while d.time < T_END - 1e-12:
         g = half_gap(d.time)
         d.ctrl[:] = [-g, g]
@@ -110,6 +137,12 @@ def squeeze(m, render=True):
         if d.warning[mujoco.mjtWarning.mjWARN_BADQACC].number:
             r["blowup"] = True
             break
+        step += 1
+        if step % 5 == 0:                     # every 10 ms, for the plots
+            trace["t"].append(float(d.time))
+            trace["gap"].append(float(d.qpos[right] - d.qpos[left]))
+            trace["force"].append(pad_force(m, d, pad_geom))
+            trace["width"].append(float(shape(d.flexvert_xpos)[0]))
         if T_HOLD - 0.4 < d.time <= T_HOLD:   # contact stability while holding
             r["speed_hold"] = max(r["speed_hold"], float(np.abs(d.qvel).max()))
         if abs(d.time - T_HOLD) < 0.5 * m.opt.timestep:
@@ -127,6 +160,7 @@ def squeeze(m, render=True):
     r["released"] = shape(d.flexvert_xpos)
     r["inverted_end"] = int((tet_volumes(m, d) * sign0 < 0).sum())
     r["sec_per_sim_sec"] = physics_time / d.time
+    r["trace"] = trace
     if renderer:
         renderer.close()
     return r, frames
@@ -134,8 +168,17 @@ def squeeze(m, render=True):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--headless", action="store_true", help="no viewer")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and saved files only")
+    parser.add_argument("--headless", action="store_true",
+                        help=argparse.SUPPRESS)          # old name of --no-window
+    parser.add_argument("--speed", type=float, default=1.0,
+                        help="playback speed in the viewer (1 = real time)")
     args = parser.parse_args()
+    show = not (args.no_window or args.headless)
+    if not show:
+        matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
 
     names = {"A": "StVK (slide material)",
              "B": "Neo-Hookean (elastic3d=1)",
@@ -186,21 +229,187 @@ def main():
                    for kk, vv in r.items()} for k, r in results.items()}
     (OUT / "05_flex_results.json").write_text(json.dumps(summary, indent=1))
 
-    if not args.headless:
-        m = build("A")
-        d = mujoco.MjData(m)
-        d.qpos[m.joint("left").qposadr[0]] = -OPEN
-        d.qpos[m.joint("right").qposadr[0]] = OPEN
-        with mujoco.viewer.launch_passive(m, d) as viewer:
-            while viewer.is_running():
-                step_start = time.perf_counter()
-                g = half_gap(d.time % (T_END + 1.0))   # repeat the squeeze
-                d.ctrl[:] = [-g, g]
-                mujoco.mj_step(m, d)
-                viewer.sync()
-                dt = m.opt.timestep - (time.perf_counter() - step_start)
-                if dt > 0:
-                    time.sleep(dt)
+    png = plot_results(plt, names, results)
+    print(f"Saved {png}")
+    if show:
+        print("\nOpening the viewer: close it to see the plot.")
+        show_viewer(names, args.speed)
+        plt.show()
+
+
+def plot_results(plt, names, results):
+    """Grip force vs squeeze and cube width vs time, for A, B and C."""
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4))
+    for key, name in names.items():
+        tr = results[key]["trace"]
+        squeeze_mm = (2 * OPEN - np.array(tr["gap"])) * 1e3
+        ax1.plot(squeeze_mm, tr["force"], label=f"{key}. {name}")
+        ax2.plot(tr["t"], np.array(tr["width"]) * 100, label=f"{key}. {name}")
+    ax1.set(xlabel="pad closure from 12 cm [mm]  (32 = first touch, 80 = half width)",
+            ylabel="grip force: contact force on one pad [N]",
+            title="Grip force vs squeeze (closing, then opening)")
+    ax2.axvspan(T_CLOSE0, T_CLOSE1, color="0.9", label="closing")
+    ax2.axvspan(T_OPEN0, T_OPEN1, color="0.8", label="opening")
+    ax2.axhline(8, color="gray", lw=0.8)
+    ax2.set(xlabel="time [s]", ylabel="cube width at mid-height [cm]",
+            title="Width: does the cube spring back to 8 cm?")
+    ax1.legend()
+    ax2.legend(fontsize=8)
+    fig.tight_layout()
+    png = OUT / "05_flex_squeeze.png"
+    fig.savefig(png, dpi=120)
+    return png
+
+
+# ==========================================================================
+# Viewer: A, B and C squeezed side by side in one model
+# ==========================================================================
+STEPS_PER_FRAME = 8          # 16 ms of simulation per drawn frame
+SPACING_X = 0.3              # distance between the three set-ups [m]
+
+
+def three_squeeze_model(keys):
+    """squeeze_flex.xml with cube, pads and servos repeated for each variant.
+
+    Variant B (Neo-Hookean) is set through MjSpec, variant C by yield.
+    The pads are placed open, with joint ref = -OPEN / +OPEN: the joint
+    value still is the x of the inner face, but qpos0 is now "open", so a
+    reset (ours or the viewer's own Backspace) opens the gripper.
+    """
+    body_start = XML.index("<flexcomp name")
+    body_end = XML.index("  </worldbody>")
+    act_start = XML.index("<position name")
+    act_end = XML.index("  </actuator>")
+    body, act = XML[body_start:body_end], XML[act_start:act_end]
+    bodies, acts = [], []
+    for i, key in enumerate(keys):
+        x = SPACING_X * (i - (len(keys) - 1) / 2)
+        b = (body.replace('name="cube"', f'name="cube{key}"')
+                 .replace('pos="0 0 .044"', f'pos="{x:.3f} 0 .044"')
+                 .replace('name="pad_left" pos="0 0 .05"',
+                          f'name="pad_left{key}" pos="{x - OPEN:.3f} 0 .05"')
+                 .replace('name="pad_right" pos="0 0 .05"',
+                          f'name="pad_right{key}" pos="{x + OPEN:.3f} 0 .05"')
+                 .replace('name="left" type="slide"',
+                          f'name="left{key}" ref="{-OPEN}" type="slide"')
+                 .replace('name="right" type="slide"',
+                          f'name="right{key}" ref="{OPEN}" type="slide"'))
+        if key == "C":
+            b = b.replace('damping="0.002"/>', 'damping="0.002" yield="0.05"/>')
+        bodies.append(b)
+        acts.append(act.replace('name="left" joint="left"',
+                                f'name="left{key}" joint="left{key}"')
+                       .replace('name="right" joint="right"',
+                                f'name="right{key}" joint="right{key}"'))
+    xml = (XML[:body_start] + "".join(bodies) + XML[body_end:act_start]
+           + "".join(acts) + XML[act_end:])
+    xml = xml[:xml.index("  <keyframe>")] + "</mujoco>\n"   # key is for one cube
+    spec = mujoco.MjSpec.from_string(xml.replace('size="1 1 .1"', 'size="1 .5 .1"'))
+    if "B" in keys:
+        spec.flexes[keys.index("B")].elastic3d = 1
+    return spec.compile()
+
+
+def show_viewer(names, speed):
+    keys_ = list(names)
+    m = three_squeeze_model(keys_)
+    d = mujoco.MjData(m)
+    setups = []
+    for i, key in enumerate(keys_):
+        va, vn = m.flex_vertadr[i], m.flex_vertnum[i]
+        en = m.flex_elemnum[i]
+        setups.append(dict(
+            key=key, v=slice(va, va + vn),
+            elem=m.flex_elem[m.flex_elemdataadr[i]:m.flex_elemdataadr[i] + 4 * en]
+            .reshape(-1, 4) + va,
+            ql=m.joint(f"left{key}").qposadr[0], qr=m.joint(f"right{key}").qposadr[0],
+            al=m.actuator(f"left{key}").id, ar=m.actuator(f"right{key}").id,
+            pad=m.body_geomadr[m.body(f"pad_right{key}").id],
+            sign0=None, peak=0.0))
+    lines = [(f"{k}. {names[k].split(' (')[0]}", vh.COLORS[i])
+             for i, k in enumerate(keys_)]
+    fig_f = vh.make_figure("grip force [N] vs squeeze [mm]", "pad closure from 12 cm [mm]",
+                           [0, 80], [0, 20], lines, extend=True,
+                           xformat="%.0f", yformat="%.0f", grid=(5, 4))
+    fig_w = vh.make_figure("cube width [cm]", "time [s]", [0, T_END], [3, 9],
+                           lines, xformat="%.0f", yformat="%.0f", grid=(6, 4))
+    keys = vh.Keys()
+
+    def volumes(su):
+        p = d.flexvert_xpos
+        a, b, c, q = (p[su["elem"][:, j]] for j in range(4))
+        return np.einsum("ij,ij->i", np.cross(b - a, c - a), q - a) / 6
+
+    def measure(su):
+        gap = d.qpos[su["qr"]] - d.qpos[su["ql"]]
+        force = pad_force(m, d, su["pad"])
+        w, h, _ = shape(d.flexvert_xpos[su["v"]])
+        return gap, force, w, h
+
+    def reset():
+        mujoco.mj_resetData(m, d)
+        mujoco.mj_forward(m, d)
+        for su in setups:
+            su["sign0"] = np.sign(volumes(su))
+            su["peak"] = 0.0
+        vh.clear(fig_f, fig_w)
+
+    def panel():
+        labels = [f"t = {d.time:.2f} s", "pads: target gap"]
+        values = ["pad gap   width x height   grip force   inverted tets",
+                  f"{2 * half_gap(d.time) * 100:.1f} cm   ("
+                  f"{'closing' if T_CLOSE0 <= d.time < T_CLOSE1 else 'holding' if T_CLOSE1 <= d.time < T_OPEN0 else 'opening' if T_OPEN0 <= d.time < T_OPEN1 else 'open'})"]
+        for i, su in enumerate(setups):
+            gap, force, w, h = measure(su)
+            inv = int((volumes(su) * su["sign0"] < 0).sum())
+            labels.append(lines[i][0])
+            values.append(f"{gap * 100:5.2f} cm   {w * 100:4.1f} x {h * 100:4.1f} cm   "
+                          f"{force:6.1f} N (max {su['peak']:5.1f})   {inv:4d} / {len(su['elem'])}")
+        return "\n".join(labels), "\n".join(values)
+
+    with mujoco.viewer.launch_passive(m, d, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.lookat[:] = [0, 0, 0.04]
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 1.0, -25, 90
+        step = 0
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.reset:
+                keys.reset = False
+                with v.lock():
+                    reset()
+                step = 0
+            for _ in range(keys.frames_to_run()):
+                with v.lock():
+                    for _ in range(STEPS_PER_FRAME):
+                        if d.time >= T_END - 1e-9:
+                            break
+                        g = half_gap(d.time)
+                        for su in setups:
+                            d.ctrl[su["al"]], d.ctrl[su["ar"]] = -g, g
+                        mujoco.mj_step(m, d)
+                        step += 1
+                        if step % 5 == 0:                 # plot every 10 ms
+                            for i, su in enumerate(setups):
+                                gap, force, w, _ = measure(su)
+                                su["peak"] = max(su["peak"], force)
+                                vh.add_point(fig_f, i, (2 * OPEN - gap) * 1e3, force)
+                                vh.add_point(fig_w, i, d.time, w * 100)
+            v.sync()
+
+            # Overlays OUTSIDE v.lock() (inside it they deadlock the viewer).
+            done = d.time >= T_END - 1e-9
+            v.set_texts([
+                (vh.FONT, vh.GRID.mjGRID_TOPLEFT, *panel()),
+                (vh.FONT, vh.GRID.mjGRID_BOTTOMLEFT,
+                 *vh.key_help(keys.status(done, speed), backspace="squeeze again",
+                              close="close: show the plot")),
+            ])
+            vp = v.viewport
+            if vp is not None and vp.width > 0:
+                v.set_figures(vh.right_column(vp, [fig_w, fig_f]))
+            vh.sleep_until(frame_start, STEPS_PER_FRAME * m.opt.timestep, speed)
 
 
 if __name__ == "__main__":

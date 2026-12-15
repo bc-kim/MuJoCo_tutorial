@@ -13,17 +13,27 @@ For a law that also uses a *computed* quantity such as d.qfrc_bias, the own
 loop reads a value left over from the previous step; the other two read a
 value computed for the current state.
 
+After the comparison a MuJoCo viewer runs all three side by side on a moving
+target (gold ghosts), on three mjData of one mjModel:
+  red  own loop      blue  mj_step1 / mj_step2      green  control callback
+The callback is global, so it is switched on only around the callback
+world's mj_step. B toggles the law between PD and PD + qfrc_bias: with PD
+the three stay bit-identical (difference exactly 0), with qfrc_bias the own
+loop drifts by ~1e-6 rad. The plot shows log10 of the difference.
+Ctrl + right-drag pushes the red (own loop) arm. Space pauses, Right arrow
+steps 2 ms, Backspace restarts.
+
 Run:   python 07_where_control_runs.py              (comparison + viewer)
-       python 07_where_control_runs.py --headless   (no window: 5 s simulated)
+       python 07_where_control_runs.py --no-window  (no window: 5 s simulated)
 macOS: mjpython 07_where_control_runs.py
 """
 
 import argparse
 
 import mujoco
-import mujoco.viewer
 import numpy as np
 
+import live_view as lv
 from panda_torque import Q_HOME, load_panda_torque
 
 m, d = load_panda_torque()
@@ -65,8 +75,11 @@ def run(way, law, T=2.0):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--headless", action="store_true",
+    parser.add_argument("--no-window", "--headless", dest="no_window",
+                        action="store_true",
                         help="no window: run the callback for 5 s of sim time")
+    parser.add_argument("--speed", type=float, default=1.0,
+                        help="playback speed in the viewer (1 = real time)")
     args = parser.parse_args()
 
     # ----------------------------------------------------------------------
@@ -93,23 +106,120 @@ def main():
     print("Tiny at h = 2 ms: for most controllers the own loop is fine.")
 
     # ----------------------------------------------------------------------
-    # 2. The callback with the interactive viewer (slide 12 code)
+    # 2. The callback runs inside mj_step (slide 12 code)
     # ----------------------------------------------------------------------
     mujoco.set_mjcb_control(controller)
     try:
-        if args.headless:
-            # Same logic without a window: the callback runs inside mj_step.
-            while d.time < 5.0:
-                mujoco.mj_step(m, d)
-            print(f"\n[headless] t = {d.time:.1f} s, q - q_des = "
-                  f"{np.array2string(d.qpos - q_des, precision=3)} rad")
-            print("The PD arm sags under gravity (joints 2 and 4 most): slide 14.")
-        else:
-            print("\nOpening the viewer: the callback holds the arm at q_des.")
-            print("Ctrl + right-drag on a link to push it. Close the window to end.")
-            mujoco.viewer.launch(m, d)       # the viewer owns the loop
+        # Same logic as in an interactive viewer: the callback runs inside mj_step.
+        while d.time < 5.0:
+            mujoco.mj_step(m, d)
+        print(f"\n[callback, 5 s] t = {d.time:.1f} s, q - q_des = "
+              f"{np.array2string(d.qpos - q_des, precision=3)} rad")
+        print("The PD arm sags under gravity (joints 2 and 4 most): slide 14.")
     finally:
         mujoco.set_mjcb_control(None)
+
+    if not args.no_window:
+        print("\nOpening the viewer: the three ways side by side. Close it to end.")
+        show_viewer(args.speed)
+
+
+# ==========================================================================
+# Viewer: own loop, step1/step2 and callback side by side
+# ==========================================================================
+KEY_B = 66
+WAYS = ["own loop", "step1/step2", "callback"]
+
+
+def target(t):
+    """A moving target, so that the arms (and qfrc_bias) change."""
+    return q_des + np.array([0.4, 0.0, 0.0, 0.3, 0.0, 0.0, 0.0]) * np.sin(np.pi * t)
+
+
+def show_viewer(speed):
+    mv, dv = load_panda_torque()               # dv: the red arm, drawn by the viewer
+    datas = [dv, mujoco.MjData(mv), mujoco.MjData(mv)]
+    ghost = mujoco.MjData(mv)
+    offsets = [np.zeros(3), np.array([0, 1.0, 0]), np.array([0, 2.0, 0])]
+    st = {"bias": True}
+
+    def law(m_, d_):
+        """PD on the moving target; + qfrc_bias when st['bias'] is on."""
+        tau = kp * (target(d_.time) - d_.qpos) - kd * d_.qvel
+        if st["bias"]:
+            tau = tau + d_.qfrc_bias
+        d_.ctrl[:] = tau
+
+    f_diff = lv.make_figure("log10 max|q - q_callback| [rad]", [0, 10], [-12, 0],
+                            [("own loop", lv.COLORS[0]), ("step1/step2", lv.COLORS[1])],
+                            yformat="%.0f")
+
+    def reset():
+        for dd in datas:
+            mujoco.mj_resetData(mv, dd)
+            dd.qpos[:] = Q_HOME
+            mujoco.mj_forward(mv, dd)
+        lv.clear(f_diff)
+        f_diff.range[0] = [0, 10]
+
+    def tick():
+        d0, d1, d2 = datas
+        law(mv, d0)                            # 1. own loop
+        mujoco.mj_step(mv, d0)
+        mujoco.mj_step1(mv, d1)                # 2. between the two halves
+        law(mv, d1)
+        mujoco.mj_step2(mv, d1)
+        mujoco.set_mjcb_control(law)           # 3. callback: global, so on
+        try:                                   #    only for this world's step
+            mujoco.mj_step(mv, d2)
+        finally:
+            mujoco.set_mjcb_control(None)
+        if round(d0.time / mv.opt.timestep) % 5 == 0:
+            lv.page(f_diff, d0.time)               # a new 10 s page when full
+            for i in range(2):
+                diff = np.abs(datas[i].qpos - d2.qpos).max()
+                lv.add_point(f_diff, i, d0.time, np.log10(max(diff, 1e-12)))
+
+    def draw(scn):
+        ghost.qpos[:] = target(datas[0].time)
+        mujoco.mj_forward(mv, ghost)
+        for k, (dd, off, name) in enumerate(zip(datas, offsets, WAYS)):
+            if k > 0:
+                lv.add_world(scn, mv, dd, lv_opt, lv_pert, offset=off,
+                             rgba=lv.COLORS[k])
+            lv.add_world(scn, mv, ghost, lv_opt, lv_pert, offset=off,
+                         rgba=(1.0, 0.8, 0.2, 0.25))
+            lv.add_label(scn, off + [0.45, 0.2, 0.0], name)
+
+    def panel():
+        d2 = datas[2]
+        labels = ["law", "time", ""] + WAYS
+        values = ["PD + qfrc_bias" if st["bias"] else "PD only (reads qpos, qvel)",
+                  f"{datas[0].time:.2f} s",
+                  "max|q - q_callback|    max|q* - q|"]
+        for dd in datas:
+            values.append(f"{np.abs(dd.qpos - d2.qpos).max():.1e} rad       "
+                          f"{np.abs(dd.qpos - target(dd.time)).max():.3f} rad")
+        return [(lv.GRID.mjGRID_TOPLEFT, "\n".join(labels), "\n".join(values))]
+
+    def toggle_bias():
+        st["bias"] = not st["bias"]
+        keys.reset = True                      # restart: all three start equal
+
+    def camera(cam):
+        cam.distance, cam.elevation, cam.azimuth = 3.0, -10, 180
+        cam.lookat[:] = [0.3, 1.2, 0.45]
+
+    # opt / perturb for drawing the extra worlds (geom groups 0-2 visible)
+    lv_opt, lv_pert = mujoco.MjvOption(), mujoco.MjvPerturb()
+    paint = [i for i in range(mv.ngeom)                # the arm's visual geoms
+             if mv.geom_group[i] < 3 and mv.geom_bodyid[i] > 0]
+    mv.geom_matid[paint] = -1                        # plain colours, no materials
+    mv.geom_rgba[paint] = (*lv.COLORS[0], 1)         # the viewer's arm is red
+    keys = lv.Keys({KEY_B: ("B: toggle + qfrc_bias, restart", toggle_bias)})
+    lv.run(mv, dv, tick=tick, reset=reset, sim_dt=mv.opt.timestep, speed=speed,
+           draw=draw, panels=panel, plots=lambda: [f_diff], camera=camera,
+           keys=keys)
 
 
 if __name__ == "__main__":

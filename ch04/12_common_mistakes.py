@@ -9,14 +9,35 @@ Three of the six rows are shown here; the others have their own scripts:
   row 5  indexing qpos as if nq = nv           -> here
   row 6  controller uses the exact model       -> 10_compare_controllers.py
 
+Then a MuJoCo viewer shows row 2 live: three Menagerie Pandas with their
+position servos, white ghosts at q_des:
+  green  ctrl = q_des (as designed)
+  red    ctrl = a torque law (N*m read as a target angle)
+  gold   ctrl = q_des + your own PD on top
+The panel and the plot show each arm's error and joint speed: the servo
+alone settles, the other two keep oscillating.
+Space pauses, Right arrow steps 2 ms, Backspace restarts.
+
 Run:   python 12_common_mistakes.py
+       python 12_common_mistakes.py --no-window   (terminal output only)
+macOS: mjpython 12_common_mistakes.py
 """
 
+import argparse
 from pathlib import Path
 
 import mujoco
 import numpy as np
 from robot_descriptions import panda_mj_description
+
+import live_view as lv
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--no-window", action="store_true",
+                    help="terminal output only, no viewer")
+parser.add_argument("--speed", type=float, default=1.0,
+                    help="playback speed in the viewer (1 = real time)")
+args = parser.parse_args()
 
 HERE = Path(__file__).parent
 
@@ -101,3 +122,83 @@ print(f"right: d.joint('j1').qpos = {ds.joint('j1').qpos[0]:.3f}, "
       f"d.qpos[qposadr={ms.joint('j1').qposadr[0]}] = {ds.qpos[ms.joint('j1').qposadr[0]]:.3f}")
 print(f"right: d.joint('j1').qvel = {ds.joint('j1').qvel[0]:.3f}, "
       f"d.qvel[dofadr={i}] = {ds.qvel[i]:.3f}")
+
+
+# ==========================================================================
+# Viewer: row 2, the three ways to drive the position servos
+# ==========================================================================
+T_VIEW = 6.0
+
+
+def show_viewer(speed):
+    # The Menagerie scene (floor, light) with the same panda.xml as above.
+    mv = mujoco.MjModel.from_xml_path(
+        panda_mj_description.MJCF_PATH.replace("panda.xml", "scene.xml"))
+    names = list(laws)
+    short = ["servo alone", "torque law", "servo + own PD"]
+    rgbs = [lv.COLORS[2], lv.COLORS[0], lv.COLORS[3]]
+    worlds = [dict(name=n, short=short[k], law=laws[n], d=mujoco.MjData(mv),
+                   off=np.array([0, 1.0 * k, 0]), rgb=rgbs[k], err=0.0, speed=0.0)
+              for k, n in enumerate(names)]
+    ghost = mujoco.MjData(mv)
+    opt, pert = mujoco.MjvOption(), mujoco.MjvPerturb()
+    paint = [i for i in range(mv.ngeom) if mv.geom_group[i] < 3 and mv.geom_bodyid[i] > 0]
+    mv.geom_matid[paint] = -1
+    mv.geom_rgba[paint] = (*rgbs[0], 1)              # the viewer's own arm
+    home = mv.key("home").id
+
+    f_v = lv.make_figure("max |qdot| [rad/s]", [0, T_VIEW], [0, 3],
+                         [(w["short"], w["rgb"]) for w in worlds])
+
+    def reset():
+        for w in worlds:
+            mujoco.mj_resetDataKeyframe(mv, w["d"], home)
+            mujoco.mj_forward(mv, w["d"])
+        ghost.qpos[:] = mv.key("home").qpos
+        ghost.qpos[:7] = q_des
+        mujoco.mj_forward(mv, ghost)
+        lv.clear(f_v)
+
+    def tick():
+        for w in worlds:
+            d = w["d"]
+            d.ctrl[:7] = w["law"](d)
+            mujoco.mj_step(mv, d)
+            w["err"] = np.abs(q_des - d.qpos[:7]).max()
+            w["speed"] = np.abs(d.qvel[:7]).max()
+        t = worlds[0]["d"].time
+        if round(t / mv.opt.timestep) % 5 == 0:
+            for i, w in enumerate(worlds):
+                lv.add_point(f_v, i, t, min(w["speed"], 3.0))
+
+    def draw(scn):
+        for k, w in enumerate(worlds):
+            if k > 0:
+                lv.add_world(scn, mv, w["d"], opt, pert, offset=w["off"], rgba=w["rgb"])
+            lv.add_world(scn, mv, ghost, opt, pert, offset=w["off"],
+                         rgba=(1.0, 1.0, 1.0, 0.3))
+            lv.add_label(scn, w["off"] + [0.45, 0.2, 0.0], w["short"])
+
+    def panel():
+        labels = [f"t = {worlds[0]['d'].time:.2f} s"]
+        values = ["max |q_des - q|     max |qdot|"]
+        for w in worlds:
+            labels.append(w["name"])
+            values.append(f"{w['err']:8.4f} rad   {w['speed']:7.3f} rad/s")
+        labels += ["", "row 1 (ctrlrange)", "row 5 (nq != nv)"]
+        values += ["", "d.ctrl keeps what you wrote; check d.actuator_force",
+                   "use d.joint(name).qpos / qposadr, not the qvel index"]
+        return [(lv.GRID.mjGRID_TOPLEFT, "\n".join(labels), "\n".join(values))]
+
+    def camera(cam):
+        cam.distance, cam.elevation, cam.azimuth = 3.4, -12, 180
+        cam.lookat[:] = [0.3, 1.45, 0.5]
+
+    lv.run(mv, worlds[0]["d"], tick=tick, reset=reset, sim_dt=mv.opt.timestep,
+           speed=speed, draw=draw, panels=panel, plots=lambda: [f_v], camera=camera,
+           finished=lambda: worlds[0]["d"].time >= T_VIEW - 1e-9)
+
+
+if not args.no_window:
+    print("\nOpening the viewer: row 2, live. Close it to end.")
+    show_viewer(args.speed)

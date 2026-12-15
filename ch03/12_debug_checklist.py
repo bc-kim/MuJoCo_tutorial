@@ -9,13 +9,31 @@
   5. Change one parameter at a time, and write the final values back into
      the MJCF.                              -> mj_saveLastXML
 
+After the terminal output, a viewer shows the checklist items on the demo
+scene, one page at a time (keys 1, 2, 3; N = next page):
+  1  the stack as built (box2 4 cm too low) next to the fixed pose; deep
+     contacts at time zero are marked in red, contact forces are drawn
+  2  the scene with <size memory="30K"/> next to the default: the warning
+     counters live, and the boxes falling through the table
+  3  the halving test: the stiff stack at h = 5, 2.5, 1.25 and 0.625 ms
+
 Run:   python 12_debug_checklist.py
+       python 12_debug_checklist.py --no-window   (terminal output only)
+macOS: mjpython 12_debug_checklist.py
 """
 
+import argparse
 from pathlib import Path
 
 import mujoco
 import numpy as np
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--no-window", action="store_true",
+                    help="terminal output only, no viewer")
+parser.add_argument("--speed", type=float, default=1.0,
+                    help="playback speed in the viewer (1 = real time)")
+args = parser.parse_args()
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -149,3 +167,156 @@ print(f"Reloaded: cone {mujoco.mjtCone(m2.opt.cone).name}, impratio {m2.opt.impr
       f" integrator {mujoco.mjtIntegrator(m2.opt.integrator).name}")
 print("(mj_saveLastXML writes the whole model, with defaults expanded; copy the"
       " few changed\n values into your hand-written file to keep it readable.)")
+
+
+# ==========================================================================
+# Viewer: the checklist items, one page at a time
+# ==========================================================================
+KEY_1, KEY_N = 49, 78
+T_PAGE = 3.0
+COLORS = [(0.9, 0.3, 0.3), (0.9, 0.7, 0.2), (0.3, 0.8, 0.3), (0.3, 0.6, 1.0)]
+SMALL_XML = XML.read_text().replace(
+    '<mujoco model="lecture3_demo">',
+    '<mujoco model="lecture3_demo">\n  <size memory="30K"/>')
+
+
+def low_box2(w):
+    """Page 1: box2 (and box3 on it) placed 4 cm too low."""
+    for name, z in [("box2", 0.51), ("box3", 0.61)]:
+        w.d.joint(w.m.body(name).jntadr[0]).qpos[2] = z
+
+
+def stiff(h):
+    def setup(mw):
+        mw.opt.timestep = h
+        mw.geom_solref[:] = [-30000, -30]
+    return setup
+
+
+PAGES = {  # page: title, [(label, xml, setup(m), init(world))]
+    1: ("1. contacts with negative dist at time zero",
+        [("box2 placed 4 cm too low", None, None, low_box2),
+         ("fixed pose", None, None, None)]),
+    2: ("2. d.warning: <size memory=\"30K\"/>",
+        [("memory 30K", SMALL_XML, None, None),
+         ("default memory", None, None, None)]),
+    3: ("4. halving test: stiff stack (-30000 -30)",
+        [(f"h = {h * 1e3:g} ms", None, stiff(h), None)
+         for h in [0.005, 0.0025, 0.00125, 0.000625]]),
+}
+
+
+def show_viewer(speed):
+    import viewer_tools as vt
+
+    stage = vt.stage_model(size=(1.5, 2.6), center=(0.3, 0))
+    ds = mujoco.MjData(stage)
+    st = {"page": 1, "worlds": [], "t": 0.0, "fig": None}
+
+    def build(page):
+        title, rows = PAGES[page]
+        worlds = []
+        for i, (label, xml, setup, init) in enumerate(rows):
+            mw = (mujoco.MjModel.from_xml_string(xml) if xml else
+                  mujoco.MjModel.from_xml_path(str(XML)))
+            if setup:
+                setup(mw)
+            y = 1.0 * (i - (len(rows) - 1) / 2)
+            w = vt.World(mw, label, offset=(0, y, 0), key=mw.key("grasp").id,
+                         init=init, hide_planes=True, rgb=COLORS[i], blowup=1e3)
+            worlds.append(w)
+        st.update(page=page, worlds=worlds)
+        if page == 3:
+            st["fig"] = vt.make_figure("fastest box speed [m/s]", [0, T_PAGE],
+                                       [0, 2], [(w.name, w.rgb) for w in worlds])
+        else:
+            st["fig"] = vt.make_figure("bottom box height z [m]", [0, T_PAGE],
+                                       [0, 0.5], [(w.name, w.rgb) for w in worlds])
+        reset()
+
+    def reset():
+        for w in st["worlds"]:
+            w.reset()
+            # Checklist item 1 on the starting pose: the deep contacts.
+            w.deep = [(c.pos.copy(), c.dist) for c in
+                      (w.d.contact[i] for i in range(w.d.ncon)) if c.dist < -1e-3]
+            w.vmax = 0.0
+        st["t"] = 0.0
+        vt.clear_figure(st["fig"])
+
+    def value(w):
+        if st["page"] == 3:
+            return float(np.abs(w.d.qvel[:18]).max())
+        return w.d.body("box1").xpos[2]
+
+    def advance(dt):
+        if st["t"] >= T_PAGE:
+            return
+        st["t"] = min(st["t"] + dt, T_PAGE)
+        for i, w in enumerate(st["worlds"]):
+            while not w.failed and w.t + 0.5 * w.h <= st["t"]:
+                w.step()
+                if st["page"] != 3 or w.t > 1.0:     # page 3: at rest only
+                    w.vmax = max(w.vmax, float(np.abs(w.d.qvel[:18]).max()))
+                if w.nsteps % max(1, int(0.01 / w.h)) == 0:
+                    vt.add_point(st["fig"], i, w.t, min(value(w), 2.0))
+
+    def draw(scn, opt, pert):
+        for w in st["worlds"]:
+            w.draw(scn, opt, pert)
+            vt.add_label(scn, [0.0, w.offset[1] - 0.3, 0.95], w.name,
+                         (*w.rgb, 1))
+            if st["page"] == 1 and st["t"] < 0.5:   # deep contacts at t = 0
+                for pos, dist in w.deep:
+                    vt.add_geom(scn, mujoco.mjtGeom.mjGEOM_SPHERE,
+                                [0.02, 0, 0], pos, (1, 0, 0, 0.8))
+
+    def warnings(w):
+        out = [f"{mujoco.mjtWarning(i).name[7:]} x{x.number}"
+               for i, x in enumerate(w.d.warning) if x.number]
+        return ", ".join(out) if out else "no warnings"
+
+    def panel():
+        title, _ = PAGES[st["page"]]
+        left = [f"Page {st['page']}", f"t = {st['t']:.2f} s of {T_PAGE:g}"]
+        right = [title, ""]
+        for w in st["worlds"]:
+            left.append(w.name)
+            if st["page"] == 1:
+                right.append(f"{len(w.deep)} deep contacts at t = 0"
+                             + (f" ({w.deep[0][1] * 1000:.0f} mm)" if w.deep else "")
+                             + f", fastest box {w.vmax:.2f} m/s")
+            elif st["page"] == 2:
+                right.append(f"ncon {w.d.ncon}, nefc {w.d.nefc}, "
+                             f"box1 z {w.d.body('box1').xpos[2]:.3f} m, "
+                             + warnings(w))
+            else:
+                sink = 0.45 - w.d.body("box1").xpos[2]
+                right.append(f"max speed after 1 s {w.vmax:.2e} m/s, "
+                             f"sink {sink * 1000:.3f} mm")
+        if st["page"] == 1:
+            left.append("red dots")
+            right.append("contacts with dist < -1 mm at t = 0")
+        return "\n".join(left), "\n".join(right)
+
+    build(1)
+    vt.run_viewer(stage, ds, advance=advance, reset=reset,
+                  single=lambda: advance(0.001), draw=draw,
+                  panels=lambda: [(vt.GRID.mjGRID_TOPLEFT, *panel())],
+                  figures=lambda: [st["fig"]],
+                  cam=dict(distance=4.0, elevation=-15, azimuth=150,
+                           lookat=[0.35, 0, 0.55]),
+                  contacts=True, speed=speed, single_help="+1 ms (when paused)",
+                  extra_keys={KEY_1: ("1 / 2 / 3", "pick the page",
+                                      lambda: build(1)),
+                              KEY_1 + 1: ("", "", lambda: build(2)),
+                              KEY_1 + 2: ("", "", lambda: build(3)),
+                              KEY_N: ("N", "next page",
+                                      lambda: build(st["page"] % 3 + 1))},
+                  status=lambda: "finished: Backspace / N"
+                  if st["t"] >= T_PAGE else None)
+
+
+if not args.no_window:
+    print("\nOpening the viewer: keys 1, 2, 3 pick the page, N the next.")
+    show_viewer(args.speed)

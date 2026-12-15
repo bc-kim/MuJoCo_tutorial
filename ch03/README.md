@@ -7,18 +7,27 @@ Example code for Lecture 3. Each script matches one or more slides.
 | `arm.xml` | 3-10 | Two-link arm with motors, spring, damper, joint limit, `ee` site and sensors, plus a box resting on the floor |
 | `demo_scene.xml` | 21 | Demo scene: a stack of three boxes on a table, and a two-finger gripper holding a cylinder |
 | `falling_box.xml` | 11, 15, 22 | The Lecture 1 falling box (a copy of `ch01/falling_box.xml`) |
-| `01_pipeline_stages.py` | 3-5 | Calls the stages of `mj_forward` one by one and shows what each one fills in; checks `M qacc + c = tau + J^T f` using the mjData field names |
-| `02_reading_contacts.py` | 7-8 | Field sizes, named access, `.copy()`, the contact loop from slide 8, and a model that starts in collision |
-| `03_constraint_solvers.py` | 6 | Newton, CG and PGS find the same constraint forces; iterations and time per step |
-| `04_forward_inverse.py` | 9-10 | Slide 10 code, the forward-inverse check, torques along a trajectory, `mj_step1`/`mj_step2` |
-| `05_timestep_stability.py` | 11, 13 | The 10 g spring with k = 1e4 N/m: the h·ω < 2 bound for every integrator, the halving test, real-time factor against h |
-| `06_integrators.py` | 12-13 | Implicit damping (Euler vs implicitfast), energy drift (RK4), and RK4 vs a smaller step with contacts |
-| `07_soft_contact.py` | 14-16 | Reads `efc_KBIP` and checks the solref/solimp formulas, refsafe, the direct (negative) format, and the d(r) curve |
-| `08_sinking_vs_timeconst.py` | 22 (15-16) | Slide 22 code, a rest-sink formula that matches to 4 digits, independence of mass, solimp, margin/gap, and the Lecture 1 impact |
-| `09_friction_condim.py` | 17 | condim 1/3/4/6 on a slope, a spinning ball and a rolling ball; friction mixing rules; rows per contact |
-| `10_friction_cones.py` | 18-19, 21 | Loads the slide 19 MJCF; experiment 3: the cylinder creeping out of the grasp for each cone setting |
-| `11_demo_three_failures.py` | 20-21 | The live demo in the viewer (contact points and forces, real-time factor overlay); `--headless` for testing |
-| `12_debug_checklist.py` | 23 (20) | The checklist as code: deep initial contacts, `d.warning`, halving test, `mj_saveLastXML` |
+| `01_pipeline_stages.py` | 3-5 | Calls the stages of `mj_forward` one by one and shows what each one fills in; checks `M qacc + c = tau + J^T f` using the mjData field names. **Viewer:** Right arrow runs one stage at a time on the arm, a panel ticks off the stages and shows which fields are filled in (contact points and forces appear after stage 1, the `xfrc_applied` push is an arrow); Space runs `mj_step`, and two plots show every force term of slide 5 for j1 and j2 |
+| `02_reading_contacts.py` | 7-8 | Field sizes, named access, `.copy()`, the contact loop from slide 8, and a model that starts in collision. **Viewer:** contact points and force arrows, the slide-8 loop live in a panel, and two extra boxes that start 3 cm inside the floor (solref 0.02 pushed out gently, solref 0.004 thrown up); plots of box height and normal force |
+| `03_constraint_solvers.py` | 6 | Newton, CG and PGS find the same constraint forces; iterations and time per step. **Viewer:** the demo scene three times side by side, one per solver, with iterations per step, µs per step and slip live in the panel and plots |
+| `04_forward_inverse.py` | 9-10 | Slide 10 code, the forward-inverse check, torques along a trajectory, `mj_step1`/`mj_step2`. **Viewer:** the arm follows the swing with `mj_inverse` torques, a transparent ghost shows the desired pose, plots of torque and tracking error, and the stale-vs-fresh sensor reading after every step |
+| `05_timestep_stability.py` | 11, 13 | The 10 g spring with k = 1e4 N/m: the h·ω < 2 bound for every integrator, the halving test, real-time factor against h. **Viewer:** six springs side by side at 1/100 speed (Euler 1.9/2.0/2.1 ms, implicitfast, RK4, discrete at 2.1 ms), blown-up ones frozen and marked; then the plot window (now with the halving test) |
+| `06_integrators.py` | 12-13 | Implicit damping (Euler vs implicitfast), energy drift (RK4), and RK4 vs a smaller step with contacts. **Viewer:** four double pendulums side by side with tip trails and a live energy-error plot; then a plot window of experiments A and C |
+| `07_soft_contact.py` | 14-16 | Reads `efc_KBIP` and checks the solref/solimp formulas, refsafe, the direct (negative) format, and the d(r) curve. **Plot window:** d(r) and the reference acceleration a* = -b v - k r against depth, with MuJoCo's own values as dots |
+| `08_sinking_vs_timeconst.py` | 22 (15-16) | Slide 22 code, a rest-sink formula that matches to 4 digits, independence of mass, solimp, margin/gap, and the Lecture 1 impact. **Viewer:** five boxes dropped side by side (timeconst 5/10/20/50 ms, and h = 20 ms) with a 1000x sink gauge, sink vs formula in the panel, impact and rest-sink plots; then the plot window |
+| `09_friction_condim.py` | 17 | condim 1/3/4/6 on a slope, a spinning ball and a rolling ball; friction mixing rules; rows per contact. **Viewer:** all seven experiments side by side (dots on the balls show the spin), spin and rolling-speed plots |
+| `10_friction_cones.py` | 18-19, 21 | Loads the slide 19 MJCF; experiment 3: the cylinder creeping out of the grasp for each cone setting. **Viewer:** the six grasps side by side with a live slip plot; then the plot window |
+| `11_demo_three_failures.py` | 20-21 | The live demo. Prints all measurements and the slide-20 fixes first. **Viewer:** one experiment at a time with all its settings side by side (contact points and forces, live plot, measurements); keys 1/2/3 pick the experiment, N the next |
+| `12_debug_checklist.py` | 23 (20) | The checklist as code: deep initial contacts, `d.warning`, halving test, `mj_saveLastXML`. **Viewer:** three pages (keys 1/2/3, N): deep contacts at t = 0 marked red next to the fixed pose, `memory="30K"` with live warning counters, and the halving test side by side |
+| `viewer_tools.py` | | Shared viewer helpers: extra worlds drawn into one scene, live plots, keys (not run on its own) |
+
+Every script prints its results to the terminal first, then opens its window(s).
+`--no-window` skips every window (terminal output only, for testing or headless
+machines); `--speed` sets the playback speed of the viewers. In every viewer:
+**Space** pauses / resumes, **Right arrow** takes one step while paused (in 01: one
+stage), **Backspace** starts again; a key-help panel is shown bottom left. Close the
+viewer to continue to the plot window (05, 06, 08, 10). The side menus are hidden;
+Tab and Shift+Tab show them. On macOS, run the viewer scripts with `mjpython`.
 
 Outputs (plots, the tuned XML) go to `outputs/`. When MuJoCo prints a
 `WARNING: Nan, Inf or huge value in QACC` line, it also writes `MUJOCO_LOG.TXT`
@@ -29,9 +38,10 @@ in the current folder; scripts 05, 06, 11 and 12 trigger this on purpose.
 Tested with MuJoCo 4.1.0 and Python 3.12. With [uv](https://docs.astral.sh/uv/), from the repository root:
 
 ```bash
-uv sync
+uv sync --all-extras
 cd ch03
 uv run python 08_sinking_vs_timeconst.py
+uv run python 08_sinking_vs_timeconst.py --no-window   # terminal output only
 ```
 
 With pip:
@@ -48,20 +58,22 @@ python 01_pipeline_stages.py
 python 02_reading_contacts.py
 python 03_constraint_solvers.py
 python 04_forward_inverse.py
-python 05_timestep_stability.py --show
+python 05_timestep_stability.py
+python 05_timestep_stability.py --speed 0.03    # faster slow motion
 python 06_integrators.py
-python 07_soft_contact.py --show
-python 08_sinking_vs_timeconst.py --show
+python 07_soft_contact.py
+python 08_sinking_vs_timeconst.py
 python 09_friction_condim.py
-python 10_friction_cones.py --show
+python 10_friction_cones.py
 python 11_demo_three_failures.py                # macOS: mjpython 11_demo_three_failures.py
-python 11_demo_three_failures.py --exp 3        # only one experiment
-python 11_demo_three_failures.py --headless     # no window
+python 11_demo_three_failures.py --exp 3        # only experiment 3 (the viewer starts there)
 python 12_debug_checklist.py
+python 12_debug_checklist.py --no-window        # any script: no window at all
 ```
 
-Every script runs in a few seconds. In the viewer: Rendering tab, turn on "Contact Point" and
-"Contact Force" (script 11 turns them on for you).
+With `--no-window` every script runs in a few seconds. The viewers of scripts 01-04 and
+08-12 turn on contact points and contact forces for you (in `python -m mujoco.viewer`:
+Rendering tab, "Contact Point" and "Contact Force").
 
 ## What to look for
 

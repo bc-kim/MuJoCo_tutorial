@@ -9,8 +9,17 @@ Part 2  the halving test (rule of thumb) on the falling box from Lecture 1.
 Part 3  slide 13: set timestep and integrator in MJCF and from Python, and
         measure the real-time factor as h shrinks.
 
-Run:   python 05_timestep_stability.py           (saves a plot to outputs/)
-       python 05_timestep_stability.py --show    (also opens the plot window)
+After the terminal output, a viewer shows six copies of the spring side by
+side in slow motion (1/100 of real time; the motion is drawn 100x larger):
+Euler at h = 1.9, 2.0 and 2.1 ms, and implicitfast, RK4 and discrete at
+2.1 ms. You see one stay bounded, one grow slowly and the others blow up (they
+are frozen and marked when MuJoCo detects the divergence). Close it to see the
+plot window (also saved to outputs/).
+
+Run:   python 05_timestep_stability.py
+       python 05_timestep_stability.py --no-window   (terminal output only)
+       python 05_timestep_stability.py --speed 0.03  (faster slow motion)
+macOS: mjpython 05_timestep_stability.py
 """
 
 import argparse
@@ -69,9 +78,14 @@ def run_spring(h, integrator):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output only, no windows")
+    parser.add_argument("--speed", type=float, default=0.01,
+                        help="playback speed in the viewer (1 = real time)")
+    parser.add_argument("--show", action="store_true",
+                        help=argparse.SUPPRESS)   # old flag: windows are default
     args = parser.parse_args()
-    if not args.show:
+    if args.no_window:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -113,6 +127,7 @@ def main():
     print("\n=== 2. Halving test: falling box (8 kg, dropped from 1 m) ===")
     print(f"{'h [ms]':>7} {'max sink [mm]':>14} {'rest sink [mm]':>15} {'steps':>7}")
     prev = None
+    halving = []
     for h in [0.008, 0.004, 0.002, 0.001, 0.0005, 0.00025]:
         mb = mujoco.MjModel.from_xml_path(str(HERE / "falling_box.xml"))
         mb.opt.timestep = h
@@ -123,6 +138,7 @@ def main():
             zmin = min(zmin, db.qpos[2])
             n += 1
         sink = (0.1 - zmin) * 1e3
+        halving.append((h, sink))
         change = "" if prev is None else f"   change {sink - prev:+.2f} mm"
         print(f"{h * 1e3:7.2f} {sink:14.2f} {(0.1 - db.qpos[2]) * 1e3:15.3f} {n:7d}{change}")
         prev = sink
@@ -147,7 +163,7 @@ def main():
     # ----------------------------------------------------------------------
     # Plot
     # ----------------------------------------------------------------------
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4))
     for h, style in [(0.0019, "-"), (0.002, "-"), (0.0021, "-")]:
         t, x = traces[("Euler", h)]
         axes[0].plot(t * 1e3, x / X0, style, lw=0.8, label=f"h = {h * 1e3:.1f} ms")
@@ -160,12 +176,133 @@ def main():
     axes[1].set(xlabel="time [ms]", ylabel="x / x0", xlim=(0, 60),
                 title="h = 1.9 ms: all four integrators")
     axes[1].legend()
+    hs, sinks = zip(*halving)
+    axes[2].semilogx(np.array(hs) * 1e3, sinks, "o-")
+    axes[2].invert_xaxis()
+    axes[2].set_xticks([8, 4, 2, 1, 0.5, 0.25], labels=["8", "4", "2", "1", "0.5", "0.25"])
+    axes[2].minorticks_off()
+    axes[2].set(xlabel="h [ms] (halved each time)", ylabel="peak sink [mm]",
+                title="Halving test: falling box impact")
     fig.tight_layout()
     png = OUT / "timestep_stability.png"
     fig.savefig(png, dpi=120)
     print(f"\nSaved {png}")
-    if args.show:
+    if not args.no_window:
+        print("\nOpening the viewer: close it to see the plot.")
+        show_viewer(args.speed)
         plt.show()
+
+
+# ==========================================================================
+# Viewer: six springs side by side, in slow motion
+# ==========================================================================
+ROWS = [  # integrator, h, colour
+    ("Euler", 0.0019, (0.3, 0.8, 0.3)),
+    ("Euler", 0.0020, (0.9, 0.8, 0.2)),
+    ("Euler", 0.0021, (0.9, 0.3, 0.3)),
+    ("implicitfast", 0.0021, (0.9, 0.5, 0.9)),
+    ("RK4", 0.0021, (0.3, 0.6, 1.0)),
+    ("discrete", 0.0021, (0.6, 0.9, 0.9)),
+]
+SCALE = 100.0        # 1 mm of spring stretch is drawn as 10 cm
+X_MAX = 0.45         # drawn displacement is clipped here [m]
+DY = 0.18            # distance between rows [m]
+
+
+def show_viewer(speed):
+    import viewer_tools as vt
+
+    worlds = []
+    for i, (name, h, rgb) in enumerate(ROWS):
+        mw = mujoco.MjModel.from_xml_string(SPRING_XML)
+        mw.opt.timestep = h
+        mw.opt.integrator = INTEGRATORS[name]
+
+        def init(w):
+            w.d.qpos[0] = X0
+        w = vt.World(mw, f"{name}, h = {h * 1e3:.1f} ms", rgb=rgb, init=init,
+                     blowup=1e3)
+        w.y = (len(ROWS) - 1 - i) * DY
+        w.amp = X0
+        worlds.append(w)
+    omega = 1000.0
+    stage = vt.stage_model(size=(1.5, 1.0), center=(0, 0.5), z=-0.05)
+    ds = mujoco.MjData(stage)
+    clock = {"t": 0.0}
+    # x / x0 for four of the rows, and the size of the swing (log scale)
+    # for all six: flat = bounded, rising = growing, steep = blowing up.
+    X_ROWS = [0, 1, 4, 5]
+    fig_x = vt.make_figure("x / x0", [0, T_END], [-4, 4],
+                           [(worlds[i].name, worlds[i].rgb) for i in X_ROWS],
+                           xformat="%.2f", yformat="%.0f", legend=False)
+    fig_a = vt.make_figure("log10 of swing |x| / x0", [0, T_END], [-1, 3],
+                           [(w.name, w.rgb) for w in worlds],
+                           xformat="%.2f", yformat="%.0f", legend=False)
+
+    def reset():
+        for w in worlds:
+            w.reset()
+            w.amp = X0
+        clock["t"] = 0.0
+        vt.clear_figure(fig_x)
+        vt.clear_figure(fig_a)
+
+    def advance(dt):
+        if clock["t"] >= T_END:
+            return
+        clock["t"] = min(clock["t"] + dt, T_END)
+        for i, w in enumerate(worlds):
+            n = w.nsteps
+            w.advance_to(clock["t"])
+            if w.nsteps > n and not w.failed:
+                x = w.d.qpos[0]
+                w.amp = max(abs(x), 0.98 * w.amp)    # slowly fading peak
+                if i in X_ROWS:
+                    vt.add_point(fig_x, X_ROWS.index(i), w.t,
+                                 float(np.clip(x / X0, -4, 4)))
+                vt.add_point(fig_a, i, w.t, np.log10(w.amp / X0))
+
+    def draw(scn, opt, pert):
+        for w in worlds:
+            y, z = w.y, 0.05
+            x = w.d.qpos[0] * SCALE
+            clipped = abs(x) > X_MAX
+            x = float(np.clip(x, -X_MAX, X_MAX))
+            # wall, rest position mark, spring, mass
+            vt.add_geom(scn, mujoco.mjtGeom.mjGEOM_BOX, [0.02, 0.06, 0.06],
+                        [-0.6, y, z], (0.4, 0.4, 0.4, 1))
+            vt.add_geom(scn, mujoco.mjtGeom.mjGEOM_BOX, [0.002, 0.07, 0.002],
+                        [0, y, z - 0.04], (1, 1, 1, 0.6))
+            vt.add_connector(scn, [-0.58, y, z], [x, y, z], (0.7, 0.7, 0.7, 1),
+                             0.006)
+            rgba = (1, 0.1, 0.1, 1) if (w.failed or clipped) else (*w.rgb, 1)
+            vt.add_geom(scn, mujoco.mjtGeom.mjGEOM_SPHERE, [0.04, 0, 0],
+                        [x, y, z], rgba)
+            if w.failed:
+                state = w.failed
+            else:
+                state = f"swing {w.amp / X0:.2f} x0" + ("  (off scale)" if clipped else "")
+            vt.add_label(scn, [-0.62, y + 0.075, z],
+                         f"{w.name}  (h omega = {w.h * omega:.1f}):  {state}",
+                         (1, 0.4, 0.4, 1) if w.failed else (1, 1, 1, 1))
+
+    def panel():
+        left = ["t", "omega", "Euler stable if", "drawn"]
+        right = [f"{clock['t'] * 1e3:.1f} of {T_END * 1e3:.0f} ms",
+                 "1000 rad/s (10 g, 1e4 N/m)",
+                 "h omega < 2",
+                 f"x {SCALE:g} larger, {1 / speed:g}x slower"]
+        return "\n".join(left), "\n".join(right)
+
+    vt.run_viewer(stage, ds, advance=advance, reset=reset,
+                  single=lambda: advance(0.0005), draw=draw,
+                  panels=lambda: [(vt.GRID.mjGRID_TOPLEFT, *panel())],
+                  figures=lambda: [fig_x, fig_a],
+                  cam=dict(distance=2.9, elevation=-89, azimuth=90,
+                           lookat=[0.05, 0.5, 0.0]),
+                  speed=speed, single_help="+0.5 ms (when paused)",
+                  status=lambda: "finished: Backspace to replay"
+                  if clock["t"] >= T_END else None)
 
 
 if __name__ == "__main__":

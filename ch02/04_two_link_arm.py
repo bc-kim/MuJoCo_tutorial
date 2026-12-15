@@ -7,18 +7,26 @@ the default class slows it down).
 
     ee = (0.3 cos q1 + 0.25 cos(q1 + q2),  0.3 sin q1 + 0.25 sin(q1 + q2),  0.1)
 
-Run:   python 04_two_link_arm.py              (opens the viewer)
-       python 04_two_link_arm.py --headless   (same run, no window, 5 s)
+The viewer shows the tree and the default values in a panel, the site 'ee'
+next to a yellow ghost sphere at the hand-computed position (they coincide),
+a trail of the end effector, and plots of the joint velocities decaying.
+Space pauses, Right arrow steps once while paused, Backspace restarts.
+
+Run:   python 04_two_link_arm.py               (opens the viewer)
+       python 04_two_link_arm.py --speed 0.25  (slow motion)
+       python 04_two_link_arm.py --no-window   (same run, no window, 5 s)
 macOS: mjpython 04_two_link_arm.py
 """
 
 import argparse
 import time
+from collections import deque
 from pathlib import Path
 
 import mujoco
-import mujoco.viewer
 import numpy as np
+
+import viz
 
 HERE = Path(__file__).parent
 m = mujoco.MjModel.from_xml_path(str(HERE / "two_link.xml"))
@@ -70,7 +78,7 @@ for q in [(0.0, 0.0), (np.pi / 2, 0.0), (0.5, -1.0)]:
 # --------------------------------------------------------------------------
 # 4. Simulate: the arm swings in the horizontal plane and slows down
 # --------------------------------------------------------------------------
-def run(headless: bool, duration: float = 5.0):
+def run(headless: bool, duration: float = 5.0, speed: float = 1.0):
     mujoco.mj_resetData(m, d)
     d.qvel[:] = [3.0, -6.0]           # rad/s, start both joints moving
     print("\n=== 4. Free swing with joint damping 0.1 ===")
@@ -86,20 +94,113 @@ def run(headless: bool, duration: float = 5.0):
             mujoco.mj_step(m, d)
             report()
         return
+    show_viewer(report, speed)
 
-    with mujoco.viewer.launch_passive(m, d) as v:
+
+# --------------------------------------------------------------------------
+# Viewer: tree and defaults, site vs hand FK, trail, velocity plots
+# --------------------------------------------------------------------------
+PLOT_T = 3.0
+
+
+def tree_panel():
+    labels = ["kinematic tree", "world", "  link1  (j1 hinge z)",
+              "    link2  (j2 hinge z)", "      site ee", "",
+              "from <default>", "  joint damping", "  capsule radius"]
+    values = ["", "", f"pos {m.body_pos[1].round(2)}",
+              f"pos {m.body_pos[2].round(2)}",
+              f"pos {m.site_pos[0].round(2)}", "", "",
+              f"{m.dof_damping}", f"{m.geom_size[1:, 0]}"]
+    return "\n".join(labels), "\n".join(values)
+
+
+def show_viewer(report, speed):
+    import mujoco.viewer
+
+    keys = viz.Keys()
+    fig = viz.make_figure("joint velocity [rad/s]", [0, PLOT_T], [-6, 3],
+                          [("qvel j1", (0.3, 0.5, 0.95)),
+                           ("qvel j2", (0.95, 0.5, 0.2))],
+                          xformat="%.1f", yformat="%.0f", grid=(4, 4))
+    trail = deque(maxlen=200)
+
+    def reset():
+        mujoco.mj_resetData(m, d)
+        d.qvel[:] = [3.0, -6.0]
+        mujoco.mj_forward(m, d)
+        viz.clear(fig)
+        trail.clear()
+
+    def tick():
+        mujoco.mj_step(m, d)
+        report()
+        k = round(d.time / m.opt.timestep)
+        if k % 5 == 0:
+            trail.append(d.site("ee").xpos.copy())
+            if d.time <= PLOT_T:
+                viz.add_point(fig, 0, d.time, d.qvel[0])
+                viz.add_point(fig, 1, d.time, d.qvel[1])
+
+    def live_panel():
+        hand = ee_by_hand(*d.qpos)
+        site = d.site("ee").xpos
+        fmt = dict(precision=4, floatmode="fixed", suppress_small=True)
+        labels = ["time", "q (j1, j2)", "qvel", "site ee  (MuJoCo)",
+                  "by hand  (yellow ghost)", "difference"]
+        values = [f"{d.time:.2f} s", np.array2string(d.qpos, **fmt),
+                  np.array2string(d.qvel, **fmt),
+                  np.array2string(site, **fmt), np.array2string(hand, **fmt),
+                  f"{np.linalg.norm(site - hand):.1e} m"]
+        return "\n".join(labels), "\n".join(values)
+
+    def decorate(scn):
+        for p in trail:
+            viz.add_geom(scn, mujoco.mjtGeom.mjGEOM_SPHERE, [0.006] * 3, p,
+                         (0.2, 0.8, 0.3, 0.6))
+        viz.add_geom(scn, mujoco.mjtGeom.mjGEOM_SPHERE, [0.03] * 3,
+                     ee_by_hand(*d.qpos), (1.0, 0.85, 0.1, 0.45))
+
+    per_frame = 8
+    frame_dt = per_frame * m.opt.timestep / speed
+    reset()
+    with mujoco.viewer.launch_passive(m, d, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 1.6, -55, 90
+        v.cam.lookat[:] = [0, 0.05, 0.1]
+        tree = tree_panel()
         while v.is_running():
-            step_start = time.perf_counter()
-            mujoco.mj_step(m, d)
-            report()
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                with v.lock():
+                    reset()
+            for _ in range(keys.ticks(per_frame)):
+                tick()
+            with v.lock():
+                # mj_step computes positions BEFORE it integrates, so after
+                # a step d.site_xpos belongs to the previous qpos. Update
+                # the kinematics to compare site and hand FK at the same q.
+                mujoco.mj_kinematics(m, d)
+                v.user_scn.ngeom = 0
+                decorate(v.user_scn)
             v.sync()
-            remaining = m.opt.timestep - (time.perf_counter() - step_start)
-            if remaining > 0:
-                time.sleep(remaining)
+            # Overlays OUTSIDE v.lock() (inside, the viewer freezes).
+            viz.show_overlays(v, [
+                (viz.FONT, viz.GRID.mjGRID_TOPLEFT, *tree),
+                (viz.FONT, viz.GRID.mjGRID_TOPRIGHT, *live_panel()),
+                (viz.FONT, viz.GRID.mjGRID_BOTTOMLEFT,
+                 *viz.help_panel(keys, speed, reset_text="swing again",
+                                 extra=[("green dots", "end-effector trail")])),
+            ], [fig])
+            viz.pace(frame_start, frame_dt)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--headless", action="store_true",
+    parser.add_argument("--no-window", "--headless", action="store_true",
+                        dest="no_window",
                         help="run 5 s of simulated time without a window")
-    run(parser.parse_args().headless)
+    parser.add_argument("--speed", type=float, default=1.0,
+                        help="playback speed in the viewer (1 = real time)")
+    args = parser.parse_args()
+    run(args.no_window, speed=args.speed)

@@ -8,14 +8,22 @@ Example code for Lecture 8. Each script matches one or more slides.
 | `cloth.xml` | 7 | The slide's 24 × 24 cloth, dropped onto a ball |
 | `cable.xml` | 10 | The slide's 1 m cable (41 points), exactly as written |
 | `squeeze_flex.xml`, `squeeze_gripper.xml` | 18 | 8 cm soft cube between two position-controlled pads (MuJoCo); the same pads alone for Genesis |
-| `01_sponge_flexcomp.py` | 5, 6, 8 | What `flexcomp` expands into; `discrete` settles stably, `Euler`/`RK4` blow up at 2 ms, `implicit`/`implicitfast` are refused; Euler time-step sweep |
-| `02_cloth.py` | 7, 8, 9 | Draping, cost of self-collision, hanging by two corners with `<pin>`, edge-constraint stretch, `<elasticity thickness>` and `elastic2d` |
-| `03_cable.py` | 10 | The slide's cable stretches without limit; fixed with `<edge equality>`; clamped cables vs beam theory for four values of `young` |
-| `04_material_and_contact.py` | 8, 9 | Allowed `poisson` range, contact radius, a press test (compression vs `young`), calibrating `young` from a measured indentation |
-| `05_flex_squeeze.py` | 18 | Demo, MuJoCo half: squeeze the cube to half its width with StVK, Neo-Hookean and elasto-plastic (`yield`) flex |
-| `06_genesis_scene.py` | 12–15 | The slide-14 Genesis scene (Panda + MPM cube), the MPM bound problem, particle count vs `grid_density` |
-| `07_genesis_control_parallel.py` | 16 | `scene.build(n_envs=256)`, per-joint PD gains, batched `control_dofs_position`; throughput and tracking error |
-| `08_genesis_squeeze.py` | 18 | Demo, Genesis half: the same squeeze with `MPM.Elastic` and `MPM.ElastoPlastic`; prints the slide-18 table next to the Flex results |
+| `01_sponge_flexcomp.py` | 5, 6, 8 | What `flexcomp` expands into; `discrete` settles stably, `Euler`/`RK4` blow up at 2 ms, `implicit`/`implicitfast` are refused; Euler time-step sweep. **Window:** the sponge with three integrators side by side in slow motion (solid = `discrete`, red wireframe = Euler 2 ms, freezes where it blows up in mid-air, blue = Euler 0.1 ms); panel with height, compression, contacts, vertex speed and the material; live plots of compression and log10 vertex speed; then the stability plot |
+| `02_cloth.py` | 7, 8, 9 | Draping, cost of self-collision, hanging by two corners with `<pin>`, edge-constraint stretch, `<elasticity thickness>` and `elastic2d`. **Window:** the draped cloth and the two hanging cloths (default vs stiff `solref`) together, stretched edges drawn red; panel with mean/max stretch, lowest point and contacts; live plots of max stretch and sag |
+| `03_cable.py` | 10 | The slide's cable stretches without limit; fixed with `<edge equality>`; clamped cables vs beam theory for four values of `young`. **Window:** the slide's cable (red, a separate world), the fixed one (blue) and the four clamped cables at once; panel with length/stretch and tip sag vs beam theory; live plots of both cable lengths (the slide's grows to kilometres) and the fixed cable's stretch |
+| `04_material_and_contact.py` | 8, 9 | Allowed `poisson` range, contact radius, a press test (compression vs `young`), calibrating `young` from a measured indentation. **Window:** five cubes (four `young` values + the calibrated one) pressed by 2 kg plates side by side; panel with live and 0.5 s-averaged compression vs F/(AE), floor sink; live compression plot; then the compression-vs-young plot |
+| `05_flex_squeeze.py` | 18 | Demo, MuJoCo half: squeeze the cube to half its width with StVK, Neo-Hookean and elasto-plastic (`yield`) flex. **Window:** A, B, C squeezed side by side; panel with pad gap, width × height, grip (contact) force and inverted tetrahedra; live plots of grip force vs squeeze and width vs time; then the same curves from the terminal runs (`05_flex_squeeze.png`) |
+| `06_genesis_scene.py` | 12–15 | The slide-14 Genesis scene (Panda + MPM cube), the MPM bound problem, particle count vs `grid_density`. **Windows:** the Genesis viewer during the run; then a plot of cube particle heights and hand height (`06_genesis_scene.png`) |
+| `07_genesis_control_parallel.py` | 16 | `scene.build(n_envs=256)`, per-joint PD gains, batched `control_dofs_position`; throughput and tracking error. **Windows:** the Genesis viewer (first 4 copies); then target vs actual of joint 1 and RMS error over all copies for both control calls (`07_genesis_tracking.png`) |
+| `08_genesis_squeeze.py` | 18 | Demo, Genesis half: the same squeeze with `MPM.Elastic` and `MPM.ElastoPlastic`; prints the slide-18 table next to the Flex results. **Windows:** the Genesis viewer; then pad force vs squeeze and width vs time next to the Flex StVK curves from 05 (`08_genesis_squeeze.png`) |
+| `viewer_helpers.py` | – | Shared by the MuJoCo viewers of 01–05: keys, live figures, panel layout, pacing |
+
+Every script prints its results to the terminal first, then opens windows; `--no-window` skips all
+windows (terminal output and the files in `outputs/` only). In the MuJoCo viewers (01–05):
+**Space** pauses / resumes, **Right arrow** advances one frame while paused, **Backspace** starts again;
+a small panel at the bottom left lists the keys. Close the viewer to get the Matplotlib plot.
+`--speed` sets the viewer's playback speed (01 defaults to 0.25x; the others to real time, which
+04 and 05 cannot reach: they show the simulation time in the panel).
 
 Outputs (videos, plots, `05_flex_results.json`) go to `outputs/`.
 
@@ -25,7 +33,7 @@ Tested with MuJoCo 4.1.0, genesis-world 1.5.1, torch 2.14.1+cu130 and Python 3.1
 RTX 5090. With [uv](https://docs.astral.sh/uv/), from the repository root:
 
 ```bash
-uv sync --extra deformable      # MuJoCo scripts (01-05) only need `uv sync`
+uv sync --all-extras
 cd ch08
 uv run python 01_sponge_flexcomp.py
 ```
@@ -37,17 +45,19 @@ later runs reuse the cache and build in a few seconds.
 ## Running
 
 ```bash
-python 01_sponge_flexcomp.py            # experiments, then the viewer; --headless: no window
-python 02_cloth.py                      # --headless
-python 03_cable.py                      # --headless
-python 04_material_and_contact.py       # --show opens the plot
-python 05_flex_squeeze.py               # --headless
-python 06_genesis_scene.py              # --viewer opens the Genesis viewer
+python 01_sponge_flexcomp.py            # experiments, viewer, plot; --no-window: terminal only
+python 02_cloth.py                      # --no-window, --speed 0.5
+python 03_cable.py                      # --no-window, --speed 0.5
+python 04_material_and_contact.py       # --no-window
+python 05_flex_squeeze.py               # --no-window
+python 06_genesis_scene.py              # Genesis viewer, then the plot; --no-window: headless
 python 07_genesis_control_parallel.py   # --with-cube --n-envs 16 adds an MPM cube per copy
-python 08_genesis_squeeze.py            # run 05 first for the side-by-side table
+python 08_genesis_squeeze.py            # run 05 first for the side-by-side table and curves
 ```
 
-Every script ran in under 1 minute here (01–03: 4–18 s, 04: ~50 s, 05: ~30 s, 06–08: 20–70 s after the first-run compilation).
+Every script ran in under 2 minutes here with `--no-window` (01–03: 4–25 s, 04: ~50 s, 05: ~30 s, 06–08: 20–110 s after the
+first-run compilation). With the Genesis viewer open, 06–08 are paced to real time, so their printed timings are higher.
+The old flags still work: `--headless` = `--no-window`; `--show` and `--viewer` are now the default.
 Timings below are from a machine that other jobs were using at the same time, so treat them as rough.
 
 ## What to look for

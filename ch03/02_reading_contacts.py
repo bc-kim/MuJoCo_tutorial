@@ -6,13 +6,28 @@ Part 2 (slide 8)  the contact loop from the slide: who touches whom, the signed
 Part 3 (slide 8 notes) the same loop on a model that starts in collision:
                   a large negative dist at time zero means "it will fly off".
 
+After the terminal output, a viewer shows the same contacts: contact points
+and force arrows are drawn, a panel runs the slide-8 loop live, and two more
+boxes start 3 cm inside the floor (default solref, and solref 0.004), so you
+see one pushed out gently and one thrown into the air.
+
 Run:   python 02_reading_contacts.py
+       python 02_reading_contacts.py --no-window   (terminal output only)
+macOS: mjpython 02_reading_contacts.py
 """
 
+import argparse
 from pathlib import Path
 
 import mujoco
 import numpy as np
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--no-window", action="store_true",
+                    help="terminal output only, no viewer")
+parser.add_argument("--speed", type=float, default=0.25,
+                    help="playback speed in the viewer (1 = real time)")
+args = parser.parse_args()
 
 np.set_printoptions(precision=4, suppress=True)
 HERE = Path(__file__).parent
@@ -121,3 +136,127 @@ for solref in [(0.02, 1.0), (0.004, 1.0)]:
     print(f"solref {solref}: pushed out at up to {vmax:.2f} m/s, "
           f"box centre reaches z = {zmax * 1000:.0f} mm (rest: ~50 mm)")
 print("Fix the initial pose instead of tuning: list contacts with negative dist first.")
+
+
+# ==========================================================================
+# Viewer: the contact loop live, and the two boxes that start in collision
+# ==========================================================================
+# The extra boxes use the same box and floor as arm.xml, without the arm.
+OVERLAP_XML = """
+<mujoco>
+  <option timestep="0.002"/>
+  <worldbody>
+    <geom name="floor" type="plane" size="1 1 0.1" solref="{solref}"/>
+    <body name="box" pos="0 0 0.02">
+      <freejoint/>
+      <geom name="box" type="box" size="0.05 0.05 0.05" mass="1"
+            rgba="{rgb} 1" solref="{solref}"/>
+    </body>
+  </worldbody>
+</mujoco>"""
+PLOT_T = 2.0
+
+
+def box_contacts(mm, dd, box_geom):
+    """Number of box contacts, deepest dist, total normal force on the box."""
+    f = np.zeros(6)
+    n, dmin, total = 0, 0.0, 0.0
+    for i in range(dd.ncon):
+        c = dd.contact[i]
+        if box_geom not in c.geom:
+            continue
+        mujoco.mj_contactForce(mm, dd, i, f)
+        n += 1
+        dmin = min(dmin, c.dist)
+        total += f[0]
+    return n, dmin, total
+
+
+def show_viewer(speed):
+    import viewer_tools as vt
+
+    mujoco.mj_resetData(m, d)
+    m.geom_solref[:] = [0.02, 1.0]           # back to the file's values
+    worlds = []
+    for name, solref, x, rgb in [("solref 0.02", "0.02 1", -0.35,
+                                  (0.3, 0.5, 0.9)),
+                                 ("solref 0.004", "0.004 1", -0.75,
+                                  (0.9, 0.3, 0.3))]:
+        mw = mujoco.MjModel.from_xml_string(
+            OVERLAP_XML.format(solref=solref, rgb=" ".join(map(str, rgb))))
+        worlds.append(vt.World(mw, name, offset=(x, 0.3, 0), rgb=rgb,
+                               hide_planes=True, label_pos=(0, 0, 0.2)))
+    sims = [("resting box", m, d, m.geom("box").id, (0.8, 0.4, 0.2))]
+    sims += [(w.name, w.m, w.d, w.m.geom("box").id, w.rgb) for w in worlds]
+    fig_z = vt.make_figure("box centre height z [m]", [0, PLOT_T], [0, 1.0],
+                           [(s[0], s[4]) for s in sims])
+    fig_n = vt.make_figure("normal force on box [N]", [0, PLOT_T],
+                           [0, 50], [(s[0], s[4]) for s in sims],
+                           yformat="%.0f")
+
+    def reset():
+        mujoco.mj_resetData(m, d)
+        mujoco.mj_forward(m, d)
+        for w in worlds:
+            w.reset()
+        vt.clear_figure(fig_z)
+        vt.clear_figure(fig_n)
+
+    def one_step():
+        mujoco.mj_step(m, d)
+        for w in worlds:
+            w.step()
+        if d.time <= PLOT_T:
+            for i, (_, mm, dd, bg, _) in enumerate(sims):
+                vt.add_point(fig_z, i, dd.time, dd.xpos[mm.body("box").id][2])
+                vt.add_point(fig_n, i, dd.time,
+                             min(box_contacts(mm, dd, bg)[2], 50.0))
+
+    def advance(dt):
+        for _ in range(int(round(dt / m.opt.timestep)) or 1):
+            one_step()
+
+    def draw(scn, opt, pert):
+        for w in worlds:
+            w.draw(scn, opt, pert)
+        vt.add_label(scn, d.body("box").xpos + [0, 0, 0.1], "resting box")
+
+    def loop_panel():
+        """Slide 8: for i in range(d.ncon): ... (the primary world)."""
+        f = np.zeros(6)
+        left, right = [f"d.ncon = {d.ncon}"], ["dist      normal f[0]"]
+        for i in range(min(d.ncon, 8)):
+            c = d.contact[i]
+            mujoco.mj_contactForce(m, d, i, f)
+            g1 = mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_GEOM, c.geom[0])
+            g2 = mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_GEOM, c.geom[1])
+            left.append(f"{g1} - {g2}")
+            right.append(f"{c.dist * 1000:+.2f} mm  {f[0]:.2f} N")
+        if d.ncon > 8:
+            left.append("...")
+            right.append("")
+        return "\n".join(left), "\n".join(right)
+
+    def box_panel():
+        left, right = [f"t = {d.time:.3f} s"], ["deepest dist   sum N"]
+        for name, mm, dd, bg, _ in sims:
+            n, dmin, total = box_contacts(mm, dd, bg)
+            left.append(name)
+            right.append(f"{dmin * 1000:+5.1f} mm  {total:5.1f} N")
+        left.append("weight m g")
+        right.append(f"{m.body('box').mass[0] * 9.81:.2f} N")
+        return "\n".join(left), "\n".join(right)
+
+    vt.run_viewer(m, d, advance=advance, reset=reset, single=one_step,
+                  draw=draw, panels=lambda: [
+                      (vt.GRID.mjGRID_TOPLEFT, *loop_panel()),
+                      (vt.GRID.mjGRID_TOPRIGHT, *box_panel())],
+                  figures=lambda: [fig_z, fig_n],
+                  cam=dict(distance=2.6, elevation=-12, azimuth=90,
+                           lookat=[-0.05, 0.1, 0.35]),
+                  contacts=True, speed=speed)
+
+
+if not args.no_window:
+    print("\nOpening the viewer (contact points and forces are drawn).")
+    show_viewer(args.speed)

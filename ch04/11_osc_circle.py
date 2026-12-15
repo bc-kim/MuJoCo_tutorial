@@ -14,22 +14,32 @@ Both add a null-space posture term (slide 17: the Panda has 7 joints for 3
 position coordinates). Step 3, "push the arm", applies a 10 N force to the
 hand while it holds a point, and measures how far it yields.
 
-Run:   python 11_osc_circle.py --headless          (both controllers, no window,
-                                                    prints numbers, saves a plot)
-       python 11_osc_circle.py --mode jt           (viewer, Jacobian transpose)
-       python 11_osc_circle.py --mode osc          (viewer, full OSC)
-macOS: mjpython 11_osc_circle.py --mode osc
-In the viewer: double-click the hand, then Ctrl + right-drag to push it.
+The script prints the numbers for both controllers and both gain sets and
+saves a plot, then opens a MuJoCo viewer with both arms side by side:
+  red  Jacobian transpose      blue  full OSC
+with their hand trails, the target circle (gold) and the moving target.
+Enter switches Kp = 400 / Kp = 50 (at 50 the JT circle turns into a tilted
+ellipse), P runs the push test (10 N at the hand along x, then y, then z;
+the panel compares the yield with F/Kp and Lam^-1 F/Kp). Plots: the hand
+path around the centre, and the tracking error. Then the matplotlib plot
+opens. Space pauses, Right arrow steps 2 ms, Backspace restarts.
+
+Run:   python 11_osc_circle.py                     (numbers, viewer, plot)
+       python 11_osc_circle.py --mode osc          (viewer with one arm: jt or osc)
+       python 11_osc_circle.py --no-window         (numbers + saved plot only;
+                                                    --headless does the same)
+macOS: mjpython 11_osc_circle.py
+In the viewer you can also double-click the red hand and Ctrl + right-drag.
 """
 
 import argparse
-import time
+from collections import deque
 from pathlib import Path
 
 import mujoco
-import mujoco.viewer
 import numpy as np
 
+import live_view as lv
 from panda_torque import Q_HOME, load_panda_torque
 
 HERE = Path(__file__).parent
@@ -133,51 +143,186 @@ def run_headless(mode, kp=KP, kd=KD, T=8.0):
                 rx=radius_x, ry=radius_y, pushes=pushes)
 
 
-def add_trail_point(scn, p_prev, p, rgba):
-    """Append a short line segment to the viewer's user scene (the trail)."""
-    if scn.ngeom >= scn.maxgeom:
-        scn.ngeom = 0                                # start over when full
-    g = scn.geoms[scn.ngeom]
-    mujoco.mjv_initGeom(g, mujoco.mjtGeom.mjGEOM_LINE, np.zeros(3),
-                        np.zeros(3), np.zeros(9), np.array(rgba, dtype=np.float32))
-    mujoco.mjv_connector(g, mujoco.mjtGeom.mjGEOM_LINE, 3, p_prev, p)
-    scn.ngeom += 1
+# ==========================================================================
+# Viewer: both controllers side by side
+# ==========================================================================
+KEY_GAINS, KEY_P = lv.KEY_ENTER, 80
+PUSH_N = 10.0
+PUSH_PHASES = [("settle", 1.5), ("push", 2.0), ("release", 1.0)]
 
 
-def run_viewer(mode):
-    m, d = load_panda_torque()
-    ctl = Controller(m, d, mode)
-    print(f"mode = {mode}. Red trail: hand path. Close the window to quit.")
-    with mujoco.viewer.launch_passive(m, d) as viewer:
-        last = d.site_xpos[ctl.ee].copy()
-        k = 0
-        while viewer.is_running():
-            t0 = time.time()
-            ctl(m, d)
+def run_viewer(modes, speed):
+    m, d0 = load_panda_torque()
+    h = m.opt.timestep
+    names = {"jt": "Jacobian transpose", "osc": "full OSC"}
+    colors = {"jt": lv.COLORS[0], "osc": lv.COLORS[1]}
+    worlds = [dict(mode=mode, d=d0 if k == 0 else mujoco.MjData(m),
+                   off=np.array([0, 1.0 * k, 0]), rgb=colors[mode])
+              for k, mode in enumerate(modes)]
+    opt, pert = mujoco.MjvOption(), mujoco.MjvPerturb()
+    paint = [i for i in range(m.ngeom) if m.geom_group[i] < 3 and m.geom_bodyid[i] > 0]
+    m.geom_matid[paint] = -1
+    m.geom_rgba[paint] = (*colors[modes[0]], 1)      # the viewer's own arm
+    st = {"gains": (KP, KD), "push": None, "axis": 0, "result": {}}
+    Jp = np.zeros((3, m.nv))
+
+    # x range wider than y: the plot area is about 1.4x wider than tall,
+    # so a circle looks round
+    f_xy = lv.make_figure("hand path: y - c_y vs x - c_x [m]", [-0.2, 0.2],
+                          [-0.15, 0.15],
+                          [(names[w["mode"]], w["rgb"]) for w in worlds] +
+                          [("target", (1.0, 0.8, 0.2))],
+                          xlabel="", xformat="%.2f", yformat="%.2f")
+    f_err = lv.make_figure("tracking error [mm]", [0, 8], [0, 30],
+                           [(names[w["mode"]], w["rgb"]) for w in worlds],
+                           yformat="%.0f")
+    th = np.linspace(0, 2 * np.pi, 100)
+    xy_line = len(worlds)                            # the target circle's line
+
+    def reset():
+        for w in worlds:
+            d = w["d"]
+            mujoco.mj_resetData(m, d)
+            d.qpos[:] = Q_HOME
+            mujoco.mj_forward(m, d)
+            w["ctl"] = Controller(m, d, w["mode"], *st["gains"])
+            w["trail"] = deque(maxlen=int(PERIOD / 0.02))
+            w["err"] = 0.0
+        st["push"], st["result"] = None, {}
+        lv.clear(f_xy, f_err)
+        f_err.range[0] = [0, 8]
+        lv.set_line(f_xy, xy_line, R * np.cos(th), R * np.sin(th))
+
+    def tick():
+        p = st["push"]
+        if p is not None:                            # push test state machine
+            p["t"] += h
+            phase, dur = PUSH_PHASES[p["phase"]]
+            if p["t"] >= dur:
+                if phase == "push":                  # measure, then release
+                    for w in worlds:
+                        x = w["d"].site_xpos[w["ctl"].ee]
+                        w["disp"] = (x - w["x0"])[st["axis"]]
+                    record_push()
+                p["phase"] += 1
+                p["t"] = 0.0
+                if p["phase"] == len(PUSH_PHASES):   # back to the circle
+                    for w in worlds:
+                        w["ctl"].hold = None
+                    st["axis"] = (st["axis"] + 1) % 3
+                    st["push"] = None
+                elif PUSH_PHASES[p["phase"]][0] == "push":
+                    for w in worlds:
+                        w["x0"] = w["d"].site_xpos[w["ctl"].ee].copy()
+        for w in worlds:
+            d, ctl = w["d"], w["ctl"]
+            d.qfrc_applied[:] = 0
+            if st["push"] is not None and PUSH_PHASES[st["push"]["phase"]][0] == "push":
+                force = np.zeros(3)
+                force[st["axis"]] = PUSH_N           # 10 N AT the ee site: J^T F
+                mujoco.mj_jacSite(m, d, Jp, None, ctl.ee)
+                d.qfrc_applied[:] = Jp.T @ force
+            x, x_des = ctl(m, d)
             mujoco.mj_step(m, d)
-            k += 1
-            if k % 10 == 0:                          # a trail point every 20 ms
-                with viewer.lock():
-                    p = d.site_xpos[ctl.ee].copy()
-                    add_trail_point(viewer.user_scn, last, p, [1, 0, 0, 1])
-                    last = p
-            viewer.sync()
-            dt = m.opt.timestep - (time.time() - t0)
-            if dt > 0:
-                time.sleep(dt)                       # roughly real time
+            w["err"] = np.linalg.norm(x_des - x)
+        k = round(worlds[0]["d"].time / h)
+        if k % 10 == 0:                              # every 20 ms
+            t = worlds[0]["d"].time
+            lv.page(f_err, t)
+            for i, w in enumerate(worlds):
+                x = w["d"].site_xpos[w["ctl"].ee].copy()
+                w["trail"].append(x)
+                rel = x - w["ctl"].c
+                lv.add_point(f_xy, i, rel[0], rel[1])
+                lv.add_point(f_err, i, t, min(1e3 * w["err"], 30))
+
+    def record_push():
+        res = {}
+        for w in worlds:
+            d, ee = w["d"], w["ctl"].ee
+            J, M = np.zeros((3, m.nv)), np.zeros((m.nv, m.nv))
+            mujoco.mj_jacSite(m, d, J, None, ee)
+            mujoco.mj_fullM(m, d, M)
+            Lam = np.linalg.inv(J @ np.linalg.inv(M) @ J.T)
+            f_ext = np.zeros(3)
+            f_ext[st["axis"]] = PUSH_N
+            kp = w["ctl"].kp
+            res[w["mode"]] = (w["disp"], PUSH_N / kp,
+                              (np.linalg.inv(Lam) @ f_ext)[st["axis"]] / kp)
+        st["result"] = dict(axis="xyz"[st["axis"]], res=res)
+
+    def start_push():
+        if st["push"] is None:
+            for w in worlds:
+                w["ctl"].hold = w["d"].site_xpos[w["ctl"].ee].copy()
+            st["push"] = dict(phase=0, t=0.0)
+
+    def toggle_gains():
+        st["gains"] = SOFT if st["gains"] == (KP, KD) else (KP, KD)
+        keys.reset = True
+
+    def draw(scn):
+        gold = (1.0, 0.8, 0.2, 1.0)
+        for k, w in enumerate(worlds):
+            off, ctl = w["off"], w["ctl"]
+            if k > 0:
+                lv.add_world(scn, m, w["d"], opt, pert, offset=off, rgba=w["rgb"])
+            circle = [ctl.c + R * np.array([np.cos(a), np.sin(a), 0]) + off
+                      for a in np.linspace(0, 2 * np.pi, 65)]
+            lv.add_polyline(scn, circle, (1.0, 0.8, 0.2, 0.6), 0.0015)
+            lv.add_polyline(scn, [p + off for p in w["trail"]], (*w["rgb"], 1), 0.003)
+            lv.add_sphere(scn, ctl.target(w["d"].time)[0] + off, 0.012, gold)
+            if st["push"] is not None and PUSH_PHASES[st["push"]["phase"]][0] == "push":
+                x = w["d"].site_xpos[ctl.ee] + off
+                f = np.zeros(3)
+                f[st["axis"]] = 0.015 * PUSH_N       # 1.5 cm per N
+                lv.add_arrow(scn, x - f, x, (1, 1, 1, 1), 0.008)
+            lv.add_label(scn, ctl.c + off + [0, 0, 0.18], names[w["mode"]])
+
+    def panel():
+        kp, kd = st["gains"]
+        labels = ["gains", "time"]
+        values = [f"Kp = {kp:.0f}, Kd = {kd:.0f} (task space)",
+                  f"{worlds[0]['d'].time:.2f} s"]
+        for w in worlds:
+            labels.append(names[w["mode"]])
+            values.append(f"error {1e3 * w['err']:5.1f} mm")
+        if st["push"] is not None:
+            phase = PUSH_PHASES[st["push"]["phase"]][0]
+            labels.append("push test")
+            values.append(f"{phase}: 10 N along {'xyz'[st['axis']]}")
+        r = st["result"]
+        if r:
+            labels.append(f"last push ({r['axis']})")
+            values.append("yield | F/Kp | Lam^-1 F/Kp  [mm]")
+            for mode, (disp, jt_pred, osc_pred) in r["res"].items():
+                labels.append("  " + names[mode])
+                values.append(f"{1e3 * disp:6.2f} | {1e3 * jt_pred:5.1f} | {1e3 * osc_pred:6.2f}")
+        return [(lv.GRID.mjGRID_TOPLEFT, "\n".join(labels), "\n".join(values))]
+
+    def camera(cam):
+        cam.distance, cam.elevation, cam.azimuth = 2.0, -35, 180
+        cam.lookat[:] = [0.45, 0.7, 0.5]
+
+    keys = lv.Keys({KEY_GAINS: ("Enter: Kp 400 / 50, restart", toggle_gains),
+                    KEY_P: ("P: push test (x, y, z)", start_push)})
+    lv.run(m, d0, tick=tick, reset=reset, sim_dt=h, speed=speed, draw=draw,
+           panels=panel, plots=lambda: [f_err, f_xy], camera=camera, keys=keys)
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["jt", "osc"], default="osc")
-    parser.add_argument("--headless", action="store_true",
-                        help="no window: run both controllers and save a plot")
-    parser.add_argument("--show", action="store_true", help="open the plot (headless)")
+    parser.add_argument("--mode", choices=["both", "jt", "osc"], default="both",
+                        help="which controller(s) the viewer shows")
+    parser.add_argument("--no-window", "--headless", dest="no_window",
+                        action="store_true",
+                        help="no windows: print the numbers and save the plot")
+    parser.add_argument("--speed", type=float, default=1.0,
+                        help="playback speed in the viewer (1 = real time)")
+    parser.add_argument("--show", action="store_true",
+                        help=argparse.SUPPRESS)   # old flag: windows are the default now
     args = parser.parse_args()
-
-    if not args.headless:
-        run_viewer(args.mode)
-        return
+    args.show = not args.no_window
 
     import matplotlib
     if not args.show:
@@ -221,6 +366,9 @@ def main():
     fig.savefig(png, dpi=120)
     print(f"Saved {png}")
     if args.show:
+        print("\nOpening the viewer: close it to see the plot.")
+        modes = ["jt", "osc"] if args.mode == "both" else [args.mode]
+        run_viewer(modes, args.speed)
         plt.show()
 
 

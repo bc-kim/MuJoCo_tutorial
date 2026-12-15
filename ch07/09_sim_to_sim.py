@@ -20,12 +20,23 @@ policies/ (from train_go1_colab.ipynb), else your own full run in outputs/,
 else the --smoke policy, else 'zero' (hold the standing pose). Only a fully trained policy walks; with the smoke or zero
 policy this script checks the pipeline, not the policy.
 
+After the terminal output (and the saved video) a MuJoCo viewer runs the
+same policy in both simulators side by side, live: left the training
+simulator (Playground's MJX env.step, float32, feet-only collisions), right
+plain CPU MuJoCo (float64) in the chosen scenario. Keys 1-6 pick the
+scenario of the right robot (as in the table). Panels show the speed and
+falls of each; the plot compares their forward speed with the command.
+Space pauses, Right arrow does one control step while paused, Backspace
+resets both robots. A robot that falls is reset on its own.
+
 Run:   python 09_sim_to_sim.py
        python 09_sim_to_sim.py --policy zero
+       python 09_sim_to_sim.py --no-window       (terminal + video only)
 """
 
 import argparse
 import shutil
+import time
 from pathlib import Path
 
 import jax
@@ -34,6 +45,7 @@ import mediapy as media
 import mujoco
 import numpy as np
 
+import vis
 from go1 import load_go1_mjx
 
 if shutil.which("ffmpeg") is None:
@@ -167,6 +179,8 @@ def main():
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--no-check", action="store_true",
                         help="skip the observation check against Playground")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and video only, no viewer")
     args = parser.parse_args()
     if not args.no_check:
         check_observation()
@@ -224,6 +238,140 @@ def main():
     video = OUT / f"sim_to_sim_{Path(path).stem}.mp4"
     media.write_video(str(video), frames, fps=int(1 / CTRL_DT))
     print(f"Saved {video} (scenario 'all of the above')")
+
+    if not args.no_window:
+        print("\nOpening the viewer: MJX (left) vs CPU MuJoCo (right), live.")
+        show_viewer(policy, path, command, scenarios)
+
+
+# ==========================================================================
+# Viewer: the policy in the training simulator and in CPU MuJoCo, side by side
+# ==========================================================================
+SIDE = np.array([0.0, 1.0, 0.0])       # CPU robot drawn 1 m to the side
+CPU_RGB = (0.9, 0.55, 0.25)            # CPU robot tinted orange
+
+
+def show_viewer(policy, path, command, scenarios):
+    import mujoco.viewer
+    from mujoco_playground import registry
+
+    from policy import describe_policy
+
+    cfg = registry.get_default_config("Go1JoystickFlatTerrain")
+    cfg.impl = "jax"
+    env = registry.load("Go1JoystickFlatTerrain", config=cfg)
+    reset_m, step_m = jax.jit(env.reset), jax.jit(env.step)
+    mjm = env.mj_model
+    d_m = mujoco.MjData(mjm)                  # MJX state, copied for drawing
+    torso = mjm.body("trunk").id
+    names = list(scenarios)
+    cmd = jnp.asarray(command, jnp.float32)
+
+    st = {"scenario": len(names) - 1, "key": jax.random.PRNGKey(5),
+          "falls": [0, 0], "t": [0.0, 0.0], "t_all": 0.0, "k": 0}
+
+    def pick(i):
+        def f():
+            st["scenario"] = i
+            st["new_cpu"] = True
+        return f
+
+    keys = vis.Keys({ord("1") + i: pick(i) for i in range(len(names))})
+    fig = vis.make_figure("forward speed [m/s]", yrange=[-1.0, 1.5], lines=[
+        ("command", (1, 1, 1)), ("MJX (training)", (0.3, 0.6, 1.0)),
+        ("CPU MuJoCo", CPU_RGB)])
+
+    def new_mjx():
+        st["key"], k = jax.random.split(st["key"])
+        st["state"] = reset_m(k)
+        st["t"][0] = 0.0
+
+    def new_cpu():
+        st["sim"] = Go1Sim(seed=st["k"], **scenarios[names[st["scenario"]]])
+        st["k_cpu"], st["t"][1], st["new_cpu"] = 0, 0.0, False
+
+    def forward_speed(m, d):
+        R = d.site_xmat[m.site("imu").id].reshape(3, 3)
+        return R[:, 0] @ d.qvel[0:3]
+
+    new_mjx()
+    new_cpu()
+    with mujoco.viewer.launch_passive(mjm, d_m, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 3.6, -20, 160
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                new_mjx()
+                new_cpu()
+                st["falls"] = [0, 0]
+            if st.get("new_cpu"):
+                new_cpu()
+            n = keys.n_steps(1)
+            for _ in range(n):
+                st["key"], k1 = jax.random.split(st["key"])
+                # left: the training simulator, exactly as in training
+                state = st["state"]
+                state.info["command"] = cmd
+                st["state"] = step_m(state, policy(state.obs, k1))
+                st["t"][0] += CTRL_DT
+                if st["state"].done:
+                    st["falls"][0] += 1
+                    new_mjx()
+                # right: CPU MuJoCo, observation rebuilt in NumPy
+                sim = st["sim"]
+                sim.step(policy(sim.obs(np.asarray(command)), k1),
+                         st["k_cpu"])
+                st["k_cpu"] += 1
+                st["t"][1] += CTRL_DT
+                if sim.fallen():
+                    st["falls"][1] += 1
+                    st["k"] += 1
+                    new_cpu()
+                st["t_all"] += CTRL_DT
+            sim = st["sim"]
+            with v.lock():
+                keys.guard(v)               # undo the viewer's own toggles
+                d_m.qpos[:] = np.asarray(st["state"].data.qpos)
+                d_m.qvel[:] = np.asarray(st["state"].data.qvel)
+                mujoco.mj_forward(mjm, d_m)
+                v.user_scn.ngeom = 0
+                vis.add_world(v.user_scn, sim.m, sim.d, v.opt, v.perturb,
+                              SIDE, rgba=CPU_RGB)
+                p_m = d_m.xpos[torso]
+                p_c = sim.d.xpos[torso] + SIDE
+                vis.add_label(v.user_scn, p_m + [0, 0, 0.3],
+                              "MJX (training sim)")
+                vis.add_label(v.user_scn, p_c + [0, 0, 0.3],
+                              f"CPU MuJoCo, scenario {st['scenario'] + 1}")
+                v.cam.lookat[:] = 0.5 * (p_m + p_c)
+            vx = [forward_speed(mjm, d_m), forward_speed(sim.m, sim.d)]
+            if n:
+                vis.add_point(fig, 0, st["t_all"], command[0])
+                vis.add_point(fig, 1, st["t_all"], vx[0])
+                vis.add_point(fig, 2, st["t_all"], vx[1])
+                vis.scroll_x(fig, st["t_all"], 5.0)
+            v.sync()
+
+            vis.overlay(v, [
+                (vis.GRID.mjGRID_TOPLEFT,
+                 "policy\ncommand\n\nleft: MJX (training)\n"
+                 "right: CPU MuJoCo (orange)\nright scenario",
+                 f"{describe_policy(path)}\n"
+                 f"vx {command[0]:+.2f} m/s, vy {command[1]:+.2f} m/s, "
+                 f"yaw {command[2]:+.2f} rad/s\n"
+                 "vx [m/s]   height [m]   alive [s]   falls\n"
+                 f"{vx[0]:+.2f}   {d_m.qpos[2]:.3f}   {st['t'][0]:5.1f}   "
+                 f"{st['falls'][0]}\n"
+                 f"{vx[1]:+.2f}   {sim.d.qpos[2]:.3f}   {st['t'][1]:5.1f}   "
+                 f"{st['falls'][1]}\n"
+                 f"{st['scenario'] + 1}. {names[st['scenario']]}"),
+                (vis.GRID.mjGRID_BOTTOMLEFT, *vis.help_panel(
+                    keys, [(f"1-{len(names)}", "scenario of the right robot")]
+                    + [(f"  {i + 1}", nm) for i, nm in enumerate(names)])),
+            ], [fig])
+            vis.pace(frame_start, CTRL_DT)
 
 
 if __name__ == "__main__":

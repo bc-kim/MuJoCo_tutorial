@@ -24,9 +24,19 @@ Outputs (outputs/): warp_ppo_<task>.pt (policy weights and observation
 statistics), warp_ppo_<task>_reward.png (learning curve),
 warp_ppo_<task>.mp4 (world 0 with the trained policy, rendered on the CPU).
 
+After training two windows open (nothing is drawn during training, so it
+is never slowed down):
+  1. MuJoCo viewer: the trained policy, live. All worlds keep running on
+     the GPU; 5 of them are copied back each frame and drawn side by side,
+     with the learning curve and the pole angles as plots. P pushes the
+     shown carts. Space pauses, Right arrow does one control step while
+     paused, Backspace resets all worlds.
+  2. Matplotlib: the learning curve (also saved as a PNG).
+
 Run:   python 10_warp_torch_ppo.py                  (balance, under 1 min)
        python 10_warp_torch_ppo.py --task swingup   (about 1 min)
-       python 10_warp_torch_ppo.py --envs 16384 --iterations 50 --show
+       python 10_warp_torch_ppo.py --envs 16384 --iterations 50
+       python 10_warp_torch_ppo.py --no-window      (terminal + files only)
 """
 
 import argparse
@@ -42,6 +52,7 @@ import torch
 import torch.nn as nn
 import warp as wp
 
+import vis
 from warp_env import WarpCartPole
 
 wp.config.quiet = True                  # no Warp start-up banner
@@ -120,7 +131,10 @@ def main():
                    help="control steps per world per iteration")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", default="cuda")
-    p.add_argument("--show", action="store_true", help="show the plot")
+    p.add_argument("--no-window", action="store_true",
+                   help="terminal output and saved files only, no windows")
+    p.add_argument("--show", action="store_true",
+                   help="(default now; kept for old command lines)")
     args = p.parse_args()
     iters = args.iterations or (100 if args.task == "balance" else 150)
 
@@ -177,6 +191,7 @@ def main():
 
     obs = env.reset(stagger=True)
     history = []                   # (env steps, mean return, mean length)
+    mean_ret = mean_len = float("nan")   # until the first episode ends
     t_train = time.perf_counter()
     t_rollout = 0.0
     for it in range(1, iters + 1):
@@ -256,7 +271,7 @@ def main():
         # --------------------------------------------------------------
         # 6. Logging: the only GPU -> CPU copies, once per iteration
         # --------------------------------------------------------------
-        if ep_cnt.item() > 0:           # else keep the previous values
+        if ep_cnt.item() > 0:           # else keep the previous values (nan)
             mean_ret = ep_sum.item() / ep_cnt.item()
             mean_len = ep_len.item() / ep_cnt.item()
         history.append((it * T * N, mean_ret, mean_len))
@@ -309,7 +324,7 @@ def main():
                OUT / f"{name}.pt")
     print(f"Saved {OUT / f'{name}.pt'}")
 
-    if not args.show:
+    if args.no_window:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     h = np.array(history)
@@ -348,8 +363,113 @@ def main():
     media.write_video(str(OUT / f"{name}.mp4"), frames, fps=round(1 / env.dt))
     print(f"Saved {OUT / f'{name}.mp4'} ({len(frames)} frames)")
 
-    if args.show:
+    if not args.no_window:
+        print("\nOpening the viewer: the trained policy, live (close it to see"
+              " the learning curve).")
+        show_viewer(env, ac, norm, history, args.task)
         plt.show()
+
+
+# ===========================================================================
+# Viewer: the trained policy on several GPU worlds, side by side
+# ===========================================================================
+N_SHOW = 5
+Y_OFFSETS = [0.0, 0.8, -0.8, 1.6, -1.6]      # world k drawn at y = offset
+KEY_P = ord("P")
+
+
+def show_viewer(env, ac, norm, history, task):
+    import mujoco.viewer
+
+    n_show = min(N_SHOW, env.n)
+    mjm = env.mjm
+    datas = [mujoco.MjData(mjm) for _ in range(n_show)]
+    st = {"push": False}
+
+    def push():
+        st["push"] = True
+
+    keys = vis.Keys({KEY_P: push})
+    h = np.array(history)
+    fig_l = vis.make_figure("learning curve: mean return",
+                            xlabel="env steps [M]",
+                            xrange=[0, h[-1, 0] / 1e6],
+                            yrange=[0, env.max_steps if task == "balance"
+                                    else max(1.0, np.nanmax(h[:, 1], initial=0) * 1.1)],
+                            lines=[("training", (0.3, 0.6, 1.0))],
+                            yformat="%.0f")
+    for x, y in zip(h[:, 0] / 1e6, h[:, 1]):
+        if np.isfinite(y):
+            vis.add_point(fig_l, 0, x, y)
+    fig_a = vis.make_figure("pole angle [deg] (0 = upright)",
+                            yrange=[-200, 200], yformat="%.0f", lines=[
+                                (f"world {k}", vis.PALETTE[k])
+                                for k in range(min(3, n_show))])
+    obs = env.reset()
+    t, n_steps = 0.0, 0
+
+    with mujoco.viewer.launch_passive(mjm, datas[0], key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 8.0, -32, 90
+        v.cam.lookat[:] = [0, 0, -0.2]
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                obs = env.reset()
+                vis.clear(fig_a)
+            if st["push"]:                       # kick the shown carts
+                st["push"] = False
+                kick = 4.0 * (2 * torch.rand(n_show, device=env.device) - 1)
+                env.qvel[:n_show, 0] += kick     # in place, on the GPU
+                obs = env.observe()
+            n = keys.n_steps(1)
+            with torch.no_grad():
+                for _ in range(n):
+                    a = ac.actor(norm(obs))      # deterministic: the mean
+                    obs, *_ = env.step(a)        # all worlds, auto-reset
+                    t += env.dt
+                    n_steps += 1
+            q = env.qpos[:n_show].cpu().numpy().astype(np.float64)
+            ret = env.ep_return[:n_show].cpu().numpy()
+            length = env.ep_len[:n_show].cpu().numpy()
+            if n:
+                for k in range(min(3, n_show)):
+                    ang = np.degrees(np.arctan2(np.sin(q[k, 1]),
+                                                np.cos(q[k, 1])))
+                    vis.add_point(fig_a, k, t, ang)
+                vis.scroll_x(fig_a, t, 5.0)
+
+            with v.lock():
+                keys.guard(v)               # undo the viewer's own toggles
+                for k, dk in enumerate(datas):
+                    dk.qpos[:] = q[k]
+                    mujoco.mj_forward(mjm, dk)
+                v.user_scn.ngeom = 0
+                for k in range(1, n_show):
+                    # mjCAT_ALL: also the rail (a static world geom)
+                    vis.add_world(v.user_scn, mjm, datas[k], v.opt,
+                                  v.perturb, [0, Y_OFFSETS[k], 0],
+                                  catmask=mujoco.mjtCatBit.mjCAT_ALL)
+                for k in range(n_show):
+                    vis.add_label(v.user_scn, [-3.7, Y_OFFSETS[k], 0.0],
+                                  f"world {k}: {ret[k]:.0f}")
+            v.sync()
+
+            vis.overlay(v, [
+                (vis.GRID.mjGRID_TOPLEFT,
+                 "task\nworlds\npolicy\ntraining\ntime\n"
+                 "shown worlds\nreturn / steps",
+                 f"cart-pole {task}\n{env.n} on the GPU (one CUDA graph)\n"
+                 "trained, deterministic (mean action)\n"
+                 f"{len(history)} iterations, {h[-1, 0] / 1e6:.1f} M steps,"
+                 f" final mean return {h[-1, 1]:.0f}\n"
+                 f"{t:.2f} s\n0-{n_show - 1} (qpos copied each frame)\n"
+                 + "  ".join(f"{r:.0f}/{n_}" for r, n_ in zip(ret, length))),
+                (vis.GRID.mjGRID_BOTTOMLEFT, *vis.help_panel(
+                    keys, [("P", "push the shown carts")])),
+            ], [fig_a, fig_l])
+            vis.pace(frame_start, env.dt)
 
 
 if __name__ == "__main__":

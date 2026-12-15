@@ -24,8 +24,23 @@ Experiments, as in slide 20 (the same task each time):
   baseline, raise the effort weight, lower the task weight, shorten the
   horizon, fewer samples, and a push on the hand.
 
-Run:   python 09_predictive_sampling.py           (table, plot, MP4)
-       python 09_predictive_sampling.py --show    (also opens the plot)
+The script prints the table, saves an MP4 and a plot to outputs/ and then
+opens two windows:
+  1. MuJoCo viewer: the planner running live on the Panda. Every control
+     step the N + 1 imagined tcp paths of the rollouts are drawn as faint
+     lines and the cheapest one in yellow; the green sphere is the target.
+     Panels show the planner settings, the best cost and the plan time;
+     plots show the hand-target distance and the plan time.
+     Space pause / resume, Right arrow one control step (20 ms) while
+     paused, Backspace reset the arm, 1-5 switch to the planner of an
+     experiment row (live, without reset), P push the hand (150 N, 0.2 s),
+     T move the target.
+  2. Matplotlib: the saved plot.
+
+Run:   python 09_predictive_sampling.py
+       python 09_predictive_sampling.py --speed 0.25  (slow-motion viewer)
+       python 09_predictive_sampling.py --no-window   (table, PNG, MP4 only)
+macOS: mjpython 09_predictive_sampling.py
 """
 
 import argparse
@@ -36,6 +51,7 @@ import mujoco
 import numpy as np
 from mujoco import rollout
 
+import viz
 from panda_scene import HOME, OPEN, OUT, load_model, make_camera, reset_home, \
     save_video
 
@@ -120,6 +136,7 @@ class PredictiveSampling:
         best = int(np.argmin(costs))
         self.knots = cands[best]
         self.last_cost, self.last_best = costs[best], best
+        self.last_sens = sens                 # imagined tcp paths (viewer)
         return self.knots[0]
 
 
@@ -169,9 +186,14 @@ SEEDS = (0, 1, 2)     # sampling is random: average over a few seeds
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="table, PNG and MP4 only, no windows")
+    parser.add_argument("--speed", type=float, default=1.0,
+                        help="speed of the viewer (1 = real time)")
+    parser.add_argument("--show", action="store_true",
+                        help=argparse.SUPPRESS)   # old flag: now the default
     args = parser.parse_args()
-    if not args.show:
+    if args.no_window:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -258,8 +280,154 @@ def main():
     png = OUT / "predictive_sampling.png"
     fig.savefig(png, dpi=120)
     print(f"Saved {png}")
-    if args.show:
+    if not args.no_window:
+        print("\nOpening the viewer: close it to see the plot.")
+        show_viewer(m_real, m_plan, experiments, args.speed)
         plt.show()
+
+
+# ==========================================================================
+# Viewer: the planner live, with its imagined futures
+# ==========================================================================
+TARGETS = [TARGET, np.array([0.55, 0.15, 0.20]), np.array([0.25, 0.25, 0.70])]
+
+
+def show_viewer(m_real, m_plan, experiments, speed):
+    import mujoco.viewer
+
+    d = mujoco.MjData(m_real)
+    ee = m_real.site("tcp").id
+    hand = m_real.body("hand").id
+    n_sub = int(round(CTRL_DT / m_real.opt.timestep))
+    st = {"exp": 0, "tgt": 0, "push_until": -1.0, "plan_ms": []}
+    fig_e = viz.make_figure("distance to target [cm]", "", [0, 10],
+                            [0, 50], [], yformat="%.0f")
+    fig_t = viz.make_figure("plan time [ms]", "", [0, 10], [0, 20], [],
+                            yformat="%.0f")
+    fig_e.linergb[0] = (0.3, 1.0, 0.4)
+    fig_t.linergb[0] = (1.0, 0.8, 0.3)
+    scopes = [viz.Scope(fig_e, 10.0), viz.Scope(fig_t, 10.0)]
+    mpc = {}
+
+    def new_planner():
+        mpc["p"] = PredictiveSampling(m_plan, **experiments[st["exp"]][1])
+
+    def choose(i):
+        st["exp"] = i
+        st["new"] = True
+
+    def push():
+        st["push_until"] = d.time + (PUSH["t1"] - PUSH["t0"])
+
+    def next_target():
+        st["tgt"] = (st["tgt"] + 1) % len(TARGETS)
+
+    extra = {viz.key(str(i + 1)): (lambda i=i: choose(i))
+             for i in range(len(experiments))}
+    extra[viz.key("P")] = push
+    extra[viz.key("T")] = next_target
+    keys = viz.Keys(extra)
+
+    def restart():
+        reset_home(m_real, d)
+        new_planner()
+        st.update(push_until=-1.0, plan_ms=[], new=False)
+        for sc in scopes:
+            sc.clear()
+
+    def control_step():
+        """One MPC cycle (50 Hz) and 20 ms of physics, as in run()."""
+        if st.get("new"):
+            st["new"] = False
+            new_planner()                 # switch the planner, keep the arm
+        tgt = TARGETS[st["tgt"]]
+        t0 = time.perf_counter()
+        u = mpc["p"].action(d, tgt)
+        ms = (time.perf_counter() - t0) * 1e3
+        st["plan_ms"] = (st["plan_ms"] + [ms])[-50:]
+        d.ctrl[:7] = u
+        d.ctrl[7] = OPEN
+        for _ in range(n_sub):
+            pushing = d.time < st["push_until"]
+            d.xfrc_applied[hand, :3] = PUSH["force"] if pushing else 0.0
+            mujoco.mj_step(m_real, d)
+        scopes[0].add(0, d.time, np.linalg.norm(d.site_xpos[ee] - tgt) * 100)
+        scopes[1].add(0, d.time, ms)
+
+    def panel():
+        p = mpc["p"]
+        tgt = TARGETS[st["tgt"]]
+        left = ["experiment", "samples, horizon", "weights task/effort/vel",
+                "time", "hand-target distance", "best cost (candidate)",
+                "plan time (median)"]
+        best = getattr(p, "last_best", 0)
+        right = [experiments[st["exp"]][0],
+                 f"{p.N} + 1, {p.H:.1f} s ({p.nstep} steps)",
+                 " / ".join(f"{w:g}" for w in p.w),
+                 f"{d.time:.2f} s",
+                 f"{np.linalg.norm(d.site_xpos[ee] - tgt) * 1e3:.0f} mm",
+                 f"{getattr(p, 'last_cost', 0.0):.4f}  "
+                 f"({'nominal' if best == 0 else f'#{best}'})",
+                 f"{np.median(st['plan_ms']) if st['plan_ms'] else 0:.1f} ms"
+                 " (budget 20)"]
+        return "\n".join(left), "\n".join(right)
+
+    frame_dt = CTRL_DT / speed
+    with mujoco.viewer.launch_passive(m_real, d, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.lookat[:] = [0.35, 0.0, 0.35]
+        v.cam.distance, v.cam.azimuth, v.cam.elevation = 1.6, 160, -20
+        with v.lock():
+            restart()
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                with v.lock():
+                    restart()
+            with v.lock():
+                n = (0 if keys.paused else 1) + keys.take_single()
+                for _ in range(n):
+                    control_step()
+                if n == 0:
+                    mujoco.mj_forward(m_real, d)
+                keys.guard(v)               # undo the viewer's own toggles
+                scn = v.user_scn
+                scn.ngeom = 0
+                tgt = TARGETS[st["tgt"]]
+                viz.add_sphere(scn, tgt, 0.02, (0.2, 1.0, 0.3, 0.8))
+                p = mpc["p"]
+                sens = getattr(p, "last_sens", None)
+                if sens is not None:
+                    every = max(1, p.nstep // 12)     # about 12 segments
+                    best = p.last_best
+                    for k in range(sens.shape[0]):
+                        if k != best:
+                            pts = sens[k, ::every, 0:3]
+                            viz.add_polyline(scn, pts, 2,
+                                             (0.8, 0.85, 1.0, 0.4))
+                    viz.add_polyline(scn, sens[best, ::every, 0:3], 5,
+                                     (1.0, 0.9, 0.1, 1.0))
+                if d.time < st["push_until"]:
+                    x = d.xpos[hand]
+                    f = np.asarray(PUSH["force"]) / 500   # 150 N -> 0.3 m
+                    viz.add_arrow(scn, x - f, x, 0.01, (1, 0.2, 0.2, 1))
+            v.sync()
+
+            for sc in scopes:
+                sc.update()
+            status = "PAUSED" if keys.paused else f"running {speed:g}x"
+            viz.overlay(v, [
+                ("topleft", *panel()),
+                ("bottomleft", *viz.help_panel(status, [
+                    ("Space, Right", "pause, one control step"),
+                    ("Backspace", "reset the arm"),
+                    ("1-5", "planner of experiment row 1-5"),
+                    ("P, T", "push the hand, move the target"),
+                    ("lines", "imagined tcp paths, yellow = best"),
+                ])),
+            ], [fig_t, fig_e])
+            viz.pace(frame_start, frame_dt)
 
 
 if __name__ == "__main__":

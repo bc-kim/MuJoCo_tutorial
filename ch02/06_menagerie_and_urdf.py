@@ -7,11 +7,18 @@
      mj_saveLastXML.
   3. Compare the two: actuators, masses, inertias, joint limits. URDFs from
      CAD exports often carry placeholder values; check before you trust.
-  4. Open the Menagerie scene in the viewer (speaker notes).
+  4. Open the Menagerie scene in the viewer (speaker notes), with the
+     converted URDF next to it. Both start in the same home pose:
+       left   Menagerie: 8 actuators hold the pose
+       right  URDF as converted: no actuators, so the arm falls limp
+     Panels compare the two models; a plot shows the height of link7.
+     Keys 2 and 3 toggle visual and collision geoms. Space pauses,
+     Right arrow steps once while paused, Backspace restarts.
 
 Run:   python 06_menagerie_and_urdf.py              (opens the viewer at the end)
-       python 06_menagerie_and_urdf.py --headless   (no window)
+       python 06_menagerie_and_urdf.py --no-window  (no window)
 Also:  python -m mujoco.viewer --mjcf=<path printed below>
+macOS: mjpython 06_menagerie_and_urdf.py
 """
 
 import argparse
@@ -20,9 +27,10 @@ import time
 from pathlib import Path
 
 import mujoco
-import mujoco.viewer
 import numpy as np
 from robot_descriptions import panda_description, panda_mj_description
+
+import viz
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -131,18 +139,110 @@ def run(headless: bool, duration: float = 3.0):
               f"(holds the home pose: ctrl = keyframe targets)")
         return
     print("Press 3 to show the collision geoms, 2 to hide the visual ones.")
-    with mujoco.viewer.launch_passive(m, d) as v:
+    show_viewer(m, d)
+
+
+# --------------------------------------------------------------------------
+# Viewer: Menagerie (actuated) next to the converted URDF (no actuators)
+# --------------------------------------------------------------------------
+URDF_Y = -0.9          # the URDF arm stands 0.9 m to the side
+PLOT_T = 4.0
+
+
+def side_by_side():
+    """The Menagerie scene with the converted URDF attached next to it.
+    One model, so the viewer has the meshes of both robots. The two arms
+    are far apart and never touch; each moves as it would on its own."""
+    scene = mujoco.MjSpec.from_file(str(scene_path))
+    frame = scene.worldbody.add_frame(pos=[0, URDF_Y, 0])
+    scene.attach(mujoco.MjSpec.from_string(urdf_fixed), frame=frame,
+                 prefix="urdf/")
+    return scene.compile()
+
+
+def show_viewer(m_alone, d_alone):
+    import mujoco.viewer
+
+    m = side_by_side()
+    d = mujoco.MjData(m)
+    home = m_alone.key("home")
+    arm = [f"joint{i}" for i in range(1, 8)]
+    urdf_arm = [f"urdf/panda_joint{i}" for i in range(1, 8)]
+    keys = viz.Keys()
+    fig = viz.make_figure("link7 height z [m]", [0, PLOT_T], [0, 1],
+                          [("Menagerie", (0.3, 0.6, 0.95)),
+                           ("URDF", (0.95, 0.45, 0.2))],
+                          grid=(5, 5))
+
+    def reset():
+        mujoco.mj_resetData(m, d)
+        for j, ju, q in zip(arm, urdf_arm, home.qpos):
+            d.joint(j).qpos[0] = q          # Menagerie arm: home pose
+            d.joint(ju).qpos[0] = q         # URDF arm: the same pose
+        d.ctrl[:] = home.ctrl               # Menagerie actuators hold it
+        mujoco.mj_forward(m, d)
+        viz.clear(fig)
+
+    def tick():
+        mujoco.mj_step(m, d)
+        if d.time <= PLOT_T and round(d.time / m.opt.timestep) % 10 == 0:
+            viz.add_point(fig, 0, d.time, d.body("link7").xpos[2])
+            viz.add_point(fig, 1, d.time, d.body("urdf/panda_link7").xpos[2])
+
+    labels = ["", "actuators nu", "total mass", "link7 mass",
+              "link1 max inertia", "classes", "geoms (visual / collision)"]
+    left = ["Menagerie (left)", f"{mm.nu}", f"{mm.body_mass.sum():.2f} kg",
+            f"{mm.body('link7').mass[0]:.3f} kg",
+            f"{mm.body('link1').inertia.max():.4f} kg m^2",
+            f"{len(classes)}", f"{visual} / {collision}"]
+    right = ["URDF (right)", f"{mu.nu}", f"{mu.body_mass.sum():.2f} kg",
+             f"{mu.body('panda_link7').mass[0]:.3f} kg  (hand fused in)",
+             f"{mu.body('panda_link1').inertia.max():.4f} kg m^2",
+             "none", f"0 / {mu.ngeom}  (.dae visuals dropped)"]
+    compare = ("\n".join(labels),
+               "\n".join(f"{a:22s}  {b}" for a, b in zip(left, right)))
+
+    def live_panel():
+        return ("time\nMenagerie link7 z\nURDF link7 z",
+                f"{d.time:.2f} s\n{d.body('link7').xpos[2]:.3f} m  (held)"
+                f"\n{d.body('urdf/panda_link7').xpos[2]:.3f} m  "
+                "(falls: nothing drives the joints)")
+
+    per_frame = 8
+    frame_dt = per_frame * m.opt.timestep
+    reset()
+    with mujoco.viewer.launch_passive(m, d, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 2.8, -15, 30
+        v.cam.lookat[:] = [0.2, URDF_Y / 2, 0.4]
         while v.is_running():
-            step_start = time.perf_counter()
-            mujoco.mj_step(m, d)
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                with v.lock():
+                    reset()
+            for _ in range(keys.ticks(per_frame)):
+                tick()
+            with v.lock():
+                v.user_scn.ngeom = 0
+                viz.add_label(v.user_scn, [0.35, 0, 0.02], "Menagerie")
+                viz.add_label(v.user_scn, [0.35, URDF_Y, 0.02], "URDF")
             v.sync()
-            remaining = m.opt.timestep - (time.perf_counter() - step_start)
-            if remaining > 0:
-                time.sleep(remaining)
+            # Overlays OUTSIDE v.lock() (inside, the viewer freezes).
+            viz.show_overlays(v, [
+                (viz.FONT, viz.GRID.mjGRID_TOPLEFT, *compare),
+                (viz.FONT, viz.GRID.mjGRID_TOPRIGHT, *live_panel()),
+                (viz.FONT, viz.GRID.mjGRID_BOTTOMLEFT,
+                 *viz.help_panel(keys, reset_text="home pose again",
+                                 extra=[("keys 2 / 3", "visual / collision "
+                                         "geoms on or off")])),
+            ], [fig])
+            viz.pace(frame_start, frame_dt)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--headless", action="store_true",
+    parser.add_argument("--no-window", "--headless", action="store_true",
+                        dest="no_window",
                         help="simulate 3 s without opening a window")
-    run(parser.parse_args().headless)
+    run(parser.parse_args().no_window)

@@ -12,8 +12,15 @@ Part 4  Margin and gap: where the contact starts acting.
 Part 5  Back to Lecture 1: the ~26 mm sink at impact (h = 2 ms) and why the box
         "stops within one step" at h = 20 ms.
 
-Run:   python 08_sinking_vs_timeconst.py           (saves a plot to outputs/)
-       python 08_sinking_vs_timeconst.py --show    (also opens the plot window)
+After the terminal output, a viewer drops five copies of the box side by
+side: timeconst 5, 10, 20 and 50 ms at h = 2 ms, and 20 ms at h = 20 ms.
+A red gauge next to each box shows its sink 1000x enlarged, the panel compares
+the rest sink with the formula, and the plots show the impact and the rest
+sink live. Close it to see the plot window (also saved to outputs/).
+
+Run:   python 08_sinking_vs_timeconst.py
+       python 08_sinking_vs_timeconst.py --no-window   (terminal output only)
+macOS: mjpython 08_sinking_vs_timeconst.py
 """
 
 import argparse
@@ -63,9 +70,14 @@ def settle(m, t_end=2.0):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output only, no windows")
+    parser.add_argument("--speed", type=float, default=0.5,
+                        help="playback speed in the viewer (1 = real time)")
+    parser.add_argument("--show", action="store_true",
+                        help=argparse.SUPPRESS)   # old flag: windows are default
     args = parser.parse_args()
-    if not args.show:
+    if args.no_window:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -226,8 +238,105 @@ def main():
     png = OUT / "sinking_vs_timeconst.png"
     fig.savefig(png, dpi=120)
     print(f"\nSaved {png}")
-    if args.show:
+    if not args.no_window:
+        print("\nOpening the viewer: close it to see the plot.")
+        show_viewer(args.speed)
         plt.show()
+
+
+# ==========================================================================
+# Viewer: five boxes side by side, with a 1000x sink gauge
+# ==========================================================================
+BOXES = [  # timeconst, h, colour
+    (0.005, 0.002, (0.9, 0.3, 0.3)),
+    (0.010, 0.002, (0.9, 0.6, 0.2)),
+    (0.020, 0.002, (0.3, 0.8, 0.3)),
+    (0.050, 0.002, (0.3, 0.6, 1.0)),
+    (0.020, 0.020, (0.8, 0.5, 0.9)),
+]
+GAUGE = 1000.0       # 1 um of sink is drawn as a 1 mm tall bar
+PLOT_T = 3.0
+
+
+def show_viewer(speed):
+    import viewer_tools as vt
+
+    worlds = []
+    for i, (tc, h, rgb) in enumerate(BOXES):
+        mw = mujoco.MjModel.from_xml_path(XML)
+        mw.opt.timestep = h
+        mw.geom_solref[:, 0] = tc
+        w = vt.World(mw, f"{tc * 1e3:g} ms, {h * 1e3:g} ms",
+                     offset=(0.5 * i, 0, 0), rgb=rgb, hide_planes=True)
+        w.short = f"tc {tc * 1e3:g} ms" + ("" if h == 0.002 else
+                                           f", h {h * 1e3:g} ms")
+        w.theory = rest_sink_theory(max(tc, 2 * h), 4)   # refsafe: tc >= 2h
+        worlds.append(w)
+    stage = vt.stage_model(size=(1.6, 0.8), center=(1.0, 0))
+    ds = mujoco.MjData(stage)
+    clock = {"t": 0.0}
+    lines = [(w.name, w.rgb) for w in worlds]
+    fig_imp = vt.make_figure("impact: bottom height [mm]", [0.4, 0.7],
+                             [-40, 10], lines, yformat="%.0f", legend=False)
+    fig_imp.gridsize[:] = [4, 6]
+    fig_rest = vt.make_figure("sink [um]", [0, PLOT_T], [0, 600], lines,
+                              yformat="%.0f")
+
+    def sink(w):
+        return 0.1 - w.d.qpos[2]
+
+    def reset():
+        for w in worlds:
+            w.reset()
+            w.peak = 0.0
+        clock["t"] = 0.0
+        vt.clear_figure(fig_imp)
+        vt.clear_figure(fig_rest)
+
+    def advance(dt):
+        clock["t"] += dt
+        for i, w in enumerate(worlds):
+            while not w.failed and w.t + 0.5 * w.h <= clock["t"]:
+                w.step()
+                w.peak = max(w.peak, sink(w))
+                if 0.4 <= w.t <= 0.7:
+                    vt.add_point(fig_imp, i, w.t, -sink(w) * 1e3)
+                if w.t <= PLOT_T and w.nsteps % max(1, int(0.01 / w.h)) == 0:
+                    vt.add_point(fig_rest, i, w.t,
+                                 float(np.clip(sink(w) * 1e6, -50, 600)))
+
+    def draw(scn, opt, pert):
+        for w in worlds:
+            w.draw(scn, opt, pert, tint=(*w.rgb, 1))
+            x = w.offset[0]
+            bar = float(np.clip(sink(w) * GAUGE, 0, 0.6))
+            if bar > 0:
+                vt.add_geom(scn, mujoco.mjtGeom.mjGEOM_BOX,
+                            [0.02, 0.02, bar / 2], [x + 0.17, 0, bar / 2],
+                            (1, 0.2, 0.2, 1))
+            vt.add_label(scn, [x - 0.12, 0, 0.32 + 0.08 * (worlds.index(w) % 2)],
+                         w.short)
+            if sink(w) > 0:
+                vt.add_label(scn, [x - 0.08, 0, 0.24], f"{sink(w) * 1e6:.0f} um")
+
+    def panel():
+        left = [f"t = {clock['t']:.2f} s", "timeconst, h"]
+        right = [f"red gauge: sink x {GAUGE:g}",
+                 "sink now / formula        peak"]
+        for w in worlds:
+            left.append(w.name)
+            right.append(f"{sink(w) * 1e6:6.1f} / {w.theory * 1e6:5.1f} um"
+                         f"    {w.peak * 1e3:4.1f} mm")
+        return "\n".join(left), "\n".join(right)
+
+    vt.run_viewer(stage, ds, advance=advance, reset=reset,
+                  single=lambda: advance(0.002), draw=draw,
+                  panels=lambda: [(vt.GRID.mjGRID_TOPLEFT, *panel())],
+                  figures=lambda: [fig_imp, fig_rest],
+                  cam=dict(distance=3.0, elevation=-10, azimuth=90,
+                           lookat=[1.0, 0, 0.35]),
+                  contacts=True, speed=speed,
+                  single_help="+2 ms (when paused)")
 
 
 if __name__ == "__main__":

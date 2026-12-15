@@ -8,15 +8,22 @@ Franka Panda from MuJoCo Menagerie (downloaded by `robot_descriptions`) with a 5
 | `pick_place_scene.xml` | 10, 19 | Scene: Menagerie Panda (`<include>`d at load time) + box + goal marker, elliptic cone, impratio 10 |
 | `mocap_scene.xml` | 9 | The same scene with a mocap target and a weld to the hand |
 | `panda_scene.py` | – | Shared helpers: load a scene (adds a `tcp` site, sets pad condim/friction), `solve_ik`, `solve_ik_pose`, `interpolate`, finger contact forces, video |
-| `01_jacobian.py` | 3, 4 | FK vs IK (two IK answers for one target), `mj_jacSite`/`mj_jacBody`/`mj_jac`, check dx ≈ J dq, a stale Jacobian without `mj_forward` |
-| `02_ik_dls.py` | 5, 6 | The slide-6 `solve_ik`, why its clip line breaks with a free-joint object, effect of λ, plan on `d_plan` and track with the servos |
-| `03_singularity.py` | 7 | Demo: target beyond reach with λ = 0, 0.05, 0.2, adaptive λ, step cap; null-space posture term |
-| `04_ik_orientation.py` | 8 | Quaternion orientation error (never subtract angles), 6-D IK, row weights |
-| `05_mocap_teleop.py` | 9, 19 (run 3) | Mocap + weld: the `relpose` pitfall, tracking lag, pick-and-place by moving the target (viewer: drag it) |
-| `06_pick_and_place.py` | 10–12, 19 (run 1) | Demo: the state machine of slide 12, contact forces during close and lift, success check, MP4 |
-| `07_grasp_settings.py` | 10, 19 (run 2) | The same task with condim 3 / pyramidal cone / impratio 1, centred and off-centre grasps; what sets the grip force |
-| `08_mpc_budget.py` | 14 | The 160,000 steps/s budget, measured on the Panda with 1–16 threads (`mujoco.rollout`) |
-| `09_predictive_sampling.py` | 13, 15, 17, 20 | Predictive sampling in Python on the Panda; the slide-20 experiments (weights, horizon, samples, push) |
+| `01_jacobian.py` | 3, 4 | FK vs IK (two IK answers for one target), `mj_jacSite`/`mj_jacBody`/`mj_jac`, check dx ≈ J dq, a stale Jacobian without `mj_forward`. **Window:** the 7 Jacobian columns as arrows at the tcp; one joint swings at a time, white arrow = J dq, orange trace = true path; panels with J and dx vs J dq, plots of \|dx\|, \|J dq\| and their difference; keys 1–7 joint, A amplitude, I the two IK answers as ghosts |
+| `02_ik_dls.py` | 5, 6 | The slide-6 `solve_ik`, why its clip line breaks with a free-joint object, effect of λ, plan on `d_plan` and track with the servos. **Window:** the IK animated one iteration at a time (red line = error, white arrow = predicted step J dq), log10 error per iteration for each λ tried (keys 1–5), then the servos track the planned pose (green ghost) and the sag shows in the tracking plot; T other target |
+| `03_singularity.py` | 7 | Demo: target beyond reach with λ = 0, 0.05, 0.2, adaptive λ, step cap; null-space posture term. **Windows:** viewer animating the iterations per variant (keys 1–5) with the manipulability ellipsoid of J at the tcp (it flattens at the singularity; yellow arrow = the direction the hand cannot move), plots of the smallest singular value and the step size; T target beyond / inside reach, N posture term. Then the saved matplotlib plot |
+| `04_ik_orientation.py` | 8 | Quaternion orientation error (never subtract angles), 6-D IK, row weights. **Window:** position-only IK (orange ghost) and 6-D IK (solid arm) iterate side by side; coordinate frames at the target and both tcps, approach axes as lines; plots of angle and position error per iteration; W changes the row weight |
+| `05_mocap_teleop.py` | 9, 19 (run 3) | Mocap + weld: the `relpose` pitfall, tracking lag, pick-and-place by moving the target. **Window:** drag the target yourself or press P for the scripted pick-and-place; red line = hand-target lag, yellow dot = where the target puts the tcp; panels with gap, box height, finger forces; rolling plots of gap and box height |
+| `06_pick_and_place.py` | 10–12, 19 (run 1) | Demo: the state machine of slide 12, contact forces during close and lift, success check, MP4. **Windows:** viewer in real time (`--speed`) with the waypoints as spheres, a state list with the current state marked, live height and finger-force plots and the check result at the end; then the matplotlib plot of the run |
+| `07_grasp_settings.py` | 10, 19 (run 2) | The same task with condim 3 / pyramidal cone / impratio 1, centred and off-centre grasps; what sets the grip force. **Windows:** replay of the recorded runs, baseline (left) next to the settings picked with keys 1–6 (right), G centred / off-centre grasp, panels with each run's table row, plots of box rotation and height; then the saved plot |
+| `08_mpc_budget.py` | 14 | The 160,000 steps/s budget, measured on the Panda with 1–16 threads (`mujoco.rollout`). **Window:** matplotlib plot of steps/s and time per plan vs threads against the slide budget (saved as `outputs/mpc_budget.png`) |
+| `09_predictive_sampling.py` | 13, 15, 17, 20 | Predictive sampling in Python on the Panda; the slide-20 experiments (weights, horizon, samples, push). **Windows:** the planner live in the viewer: all imagined tcp paths of each plan as faint lines, the best in yellow; panels with settings, cost and plan time, plots of distance and plan time; keys 1–5 switch to an experiment's planner, P pushes the hand, T moves the target; then the saved plot |
+| `viz.py` | – | Shared viewer helpers: keys, live `MjvFigure` plots, text panels, arrows/lines/frames/ellipsoids/ghost robots in `user_scn` |
+
+Every numbered script prints its results to the terminal first and then opens its window(s).
+`--no-window` skips every window (terminal output, PNGs and MP4s only), e.g. for a server or CI.
+In every viewer: **Space** pause / resume, **Right arrow** one step while paused (one IK iteration,
+one interpolation point or one control step), **Backspace** restart; a key-help panel lists the
+script's other keys. Scripts that animate physics accept `--speed` (e.g. `--speed 0.5` for slow motion).
 
 Slides 16 and 20 use MJPC, a C++ application built from source; it is not part of this folder.
 `09_predictive_sampling.py` implements its simplest planner so the same experiments run here.
@@ -28,9 +35,9 @@ Outputs (videos, plots) go to `outputs/`.
 Tested with MuJoCo 4.1.0 and Python 3.12. With [uv](https://docs.astral.sh/uv/), from the repository root:
 
 ```bash
-uv sync
+uv sync --all-extras
 cd ch05
-uv run python 06_pick_and_place.py --headless
+uv run python 06_pick_and_place.py --no-window
 ```
 
 With pip:
@@ -44,21 +51,26 @@ The first run downloads MuJoCo Menagerie (about 300 MB) into `~/.cache/robot_des
 ## Running
 
 ```bash
-python 01_jacobian.py
+python 01_jacobian.py                  # every script: terminal output, then its window(s)
 python 02_ik_dls.py
-python 03_singularity.py --show
+python 03_singularity.py               # viewer, then the plot
 python 04_ik_orientation.py
-python 05_mocap_teleop.py              # viewer; --headless for the scripted version + MP4
-python 06_pick_and_place.py            # viewer; --headless saves outputs/pick_and_place.mp4
-python 07_grasp_settings.py
-python 08_mpc_budget.py
-python 09_predictive_sampling.py
+python 05_mocap_teleop.py              # viewer; --no-window: scripted version + MP4
+python 06_pick_and_place.py            # viewer; --no-window saves outputs/pick_and_place.mp4
+python 07_grasp_settings.py            # replay viewer, then the plot
+python 08_mpc_budget.py                # matplotlib plot
+python 09_predictive_sampling.py       # live planner viewer, then the plot
+python 09_predictive_sampling.py --no-window   # terminal output and files only
 ```
 
-macOS: use `mjpython` for the scripts that open a viewer (05, 06).
-Linux server without a display: `MUJOCO_GL=egl python 06_pick_and_place.py --headless`.
+`--headless` (05, 06) and `--show` (03, 07, 09) from earlier versions still work: `--headless`
+means `--no-window`, and showing the plot is now the default.
 
-In the viewer of 05: double-click the orange sphere, then Ctrl + right-drag to move it; Enter closes/opens the gripper.
+macOS: use `mjpython` for the scripts that open a viewer (01–07, 09).
+Linux server without a display: `MUJOCO_GL=egl python 06_pick_and_place.py --no-window`.
+
+In the viewer of 05: double-click the orange sphere, then Ctrl + right-drag to move it; Enter closes/opens the gripper;
+P runs the scripted pick-and-place.
 
 ## What to look for
 

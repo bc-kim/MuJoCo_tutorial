@@ -7,15 +7,32 @@ Uses arm_classes.xml (the slide 9 classes on a two-link arm):
   4. render the visual group (2) and the collision group (3) separately,
      as the viewer does when you toggle the groups
 
+Then a MuJoCo viewer shows three copies of the arm side by side, all
+spinning about j1 from the same start:
+    left    the slide 9 text as printed: the visual geom is a sphere
+    middle  arm_classes.xml (damping 1), with a ball dropped on it
+    right   the same file with ONE edit, damping="5" in class "arm"
+Visual geoms (group 2) are grey, collision geoms (group 3) red and
+translucent; keys 2 and 3 toggle the groups. Panels list each geom's class,
+group and contype/conaffinity, and the geom pairs touching the ball. A plot
+shows j1's speed for damping 1 and 5.
+Space pauses, Right arrow steps once while paused, Backspace restarts.
+
 Run:   python 05_default_classes.py        (writes outputs/arm_classes.png)
+       python 05_default_classes.py --no-window   (terminal + picture only)
 Also:  python -m mujoco.viewer --mjcf=arm_classes.xml
+macOS: mjpython 05_default_classes.py      (the viewer needs mjpython)
 """
 
+import argparse
+import time
 from pathlib import Path
 
 import mediapy
 import mujoco
 import numpy as np
+
+import viz
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -134,3 +151,127 @@ png = OUT / "arm_classes.png"
 mediapy.write_image(png, np.concatenate(images, axis=1))
 print(f"\nSaved {png}: left visual group 2, middle collision group 3, "
       f"right both")
+
+
+# ==========================================================================
+# Window: slide version | arm_classes.xml + ball | damping 5, side by side
+# ==========================================================================
+SPIN = 4.0           # initial j1 speed [rad/s]
+PLOT_T = 1.0
+
+
+def show_viewer():
+    import mujoco.viewer
+
+    worlds = [  # label, model, x offset
+        dict(label="slide text", m=ms, x=-0.6),
+        dict(label="file, damping 1", m=mb, x=0.0),
+        dict(label="damping 5", m=m2, x=0.6),
+    ]
+    for w in worlds:
+        w["d"] = mujoco.MjData(w["m"])
+    main = worlds[1]
+    keys = viz.Keys()
+    fig = viz.make_figure("j1 speed [rad/s]", [0, PLOT_T], [0, 4],
+                          [("damping 1", (0.95, 0.55, 0.15)),
+                           ("damping 5", (0.3, 0.55, 0.95))],
+                          grid=(6, 5), yformat="%.0f")
+    contacts = set()
+
+    def reset():
+        for w in worlds:
+            mujoco.mj_resetData(w["m"], w["d"])
+            w["d"].qvel[0] = SPIN
+            mujoco.mj_forward(w["m"], w["d"])
+        viz.clear(fig)
+        contacts.clear()
+
+    def tick():
+        for w in worlds:
+            mujoco.mj_step(w["m"], w["d"])
+        dm = main["d"]
+        for c in dm.contact[:dm.ncon]:
+            contacts.add(tuple(sorted(
+                (main["m"].geom(c.geom1).name or f"geom {c.geom1}",
+                 main["m"].geom(c.geom2).name or f"geom {c.geom2}"))))
+        t = dm.time
+        if t <= PLOT_T and round(t / main["m"].opt.timestep) % 5 == 0:
+            viz.add_point(fig, 0, t, dm.qvel[0])
+            viz.add_point(fig, 1, t, worlds[2]["d"].qvel[0])
+
+    def class_panel():
+        labels = ["geom  class", ""]
+        values = ["type       group  contype  conaffinity", ""]
+        for g, gs in enumerate(spec.geoms):
+            labels.append(f"{g}  {gs.classname.name or 'main'}")
+            values.append(f"{mujoco.mjtGeom(m.geom_type[g]).name[7:]:8s}"
+                          f"  {m.geom_group[g]}        {m.geom_contype[g]}"
+                          f"          {m.geom_conaffinity[g]}")
+        labels += ["", "dof_damping"]
+        values += ["", f"{m.dof_damping} (middle)   {m2.dof_damping} (right)"]
+        return "\n".join(labels), "\n".join(values)
+
+    def contact_panel():
+        dm = main["d"]
+        now = sorted({tuple(sorted(
+            (main["m"].geom(c.geom1).name or f"geom {c.geom1}",
+             main["m"].geom(c.geom2).name or f"geom {c.geom2}")))
+            for c in dm.contact[:dm.ncon]})
+        labels = ["ball contacts now"] + [" - ".join(p) for p in now]
+        labels += ["", "seen since start"]
+        labels += [" - ".join(p) for p in sorted(contacts)] or ["none"]
+        labels += ["", "geom 3 (link2 visual mesh) never appears"]
+        return "\n".join(labels), ""
+
+    def decorate(scn):
+        for w in worlds:
+            if w is not main:
+                viz.add_world(scn, w["m"], w["d"], v.opt, v.perturb,
+                              offset=[w["x"], 0, 0])
+            viz.add_label(scn, [w["x"] - 0.12, -0.3, 0.02], w["label"])
+
+    per_frame = 8
+    frame_dt = per_frame * mb.opt.timestep
+    reset()
+    with mujoco.viewer.launch_passive(mb, main["d"], key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 2.2, -20, 90
+        v.cam.lookat[:] = [0, 0, 0.3]
+        with v.lock():
+            v.opt.geomgroup[3] = 1            # show the collision geoms too
+        cls = class_panel()
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                with v.lock():
+                    reset()
+            for _ in range(keys.ticks(per_frame)):
+                tick()
+            with v.lock():
+                v.user_scn.ngeom = 0
+                decorate(v.user_scn)
+            v.sync()
+            # Overlays OUTSIDE v.lock() (inside, the viewer freezes).
+            viz.show_overlays(v, [
+                (viz.FONT, viz.GRID.mjGRID_TOPLEFT, *cls),
+                (viz.FONT, viz.GRID.mjGRID_TOPRIGHT, *contact_panel()),
+                (viz.FONT, viz.GRID.mjGRID_BOTTOMLEFT,
+                 *viz.help_panel(keys, reset_text="start again",
+                                 extra=[("left", "slide 9 text: visual geom "
+                                         "is a sphere"),
+                                        ("keys 2 / 3", "visual / collision "
+                                         "group on or off"),
+                                        ("time", f"{main['d'].time:.2f} s")])),
+            ], [fig])
+            viz.pace(frame_start, frame_dt)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and picture only, no window")
+    args = parser.parse_args()
+    if not args.no_window:
+        print("\nOpening the viewer: slide version | file | damping 5.")
+        show_viewer()

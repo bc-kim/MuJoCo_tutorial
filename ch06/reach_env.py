@@ -219,6 +219,7 @@ def load_policy(name_or_path):
         return action
 
     policy.model = model
+    policy.vecnormalize = vn                  # for the critic plot in 04_actor_critic.py
     return policy
 
 

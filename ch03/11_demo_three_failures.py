@@ -12,16 +12,16 @@ setting and measures the effect:
   Experiment 3  pyramidal cone vs elliptic cone with impratio 10
                 -> how fast the cylinder creeps out of the grasp
 
-The viewer shows contact points and contact forces, and an overlay with the
-setting, the live measurement and the real-time factor. Each setting runs for
-a few seconds, then the next one starts. Ask the audience to predict first!
+The script first prints every measurement (3 s per setting), and the first
+fixes from the slide-20 table tried on the jittering case. Then the viewer
+shows one experiment at a time, with ALL its settings side by side in one
+scene (each its own mjModel), contact points and forces, a live plot, and
+the measurement and real-time factor in the panel. Ask the audience to
+predict first! Keys 1, 2, 3 pick the experiment, N goes to the next one.
 
-After the experiments, the first fixes from the slide-20 table are tried on the
-jittering case (headless, a few seconds).
-
-Run:   python 11_demo_three_failures.py                 (viewer, all experiments)
+Run:   python 11_demo_three_failures.py                 (all experiments)
        python 11_demo_three_failures.py --exp 1         (only experiment 1)
-       python 11_demo_three_failures.py --headless      (no window, for testing)
+       python 11_demo_three_failures.py --no-window     (terminal output only)
 macOS: mjpython 11_demo_three_failures.py
 """
 
@@ -30,7 +30,6 @@ import time
 from pathlib import Path
 
 import mujoco
-import mujoco.viewer
 import numpy as np
 
 HERE = Path(__file__).parent
@@ -100,39 +99,22 @@ def measure(exp, m, d, ids, state):
     return f"cylinder slipped {slip * 1000:.2f} mm"
 
 
-def run_variant(m, d, ref, exp, label, settings, seconds, viewer=None):
+def run_variant(m, d, ref, exp, label, settings, seconds):
+    """Run one setting headless; return the measurement after `seconds`."""
     apply(m, ref, settings)
     mujoco.mj_resetDataKeyframe(m, d, m.key("grasp").id)
     ids = {n: m.body(n).id for n in ["box1", "box3", "cylinder"]}
     state = {"t": 0.0}
     nsteps = int(round(seconds / m.opt.timestep))
     exploded = False
-    wall_start = time.perf_counter()
     summary = measure(exp, m, d, ids, state)
     for i in range(nsteps):
-        step_start = time.perf_counter()
         mujoco.mj_step(m, d)
         state["t"] = (i + 1) * m.opt.timestep     # d.time resets on blow-up
         if d.warning[mujoco.mjtWarning.mjWARN_BADQACC].number and not exploded:
             exploded = True
             summary_at_blowup = f"EXPLODED at t = {state['t']:.2f} s"
         summary = measure(exp, m, d, ids, state)
-        if viewer is not None:
-            if not viewer.is_running():
-                return None
-            rtf = state["t"] / (time.perf_counter() - wall_start)
-            viewer.set_texts([
-                (None, mujoco.mjtGridPos.mjGRID_TOPLEFT,
-                 f"Experiment {exp}\n{label}",
-                 None),
-                (None, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
-                 f"t = {state['t']:.2f} s   real-time factor {rtf:.2f}\n{summary}"
-                 + (f"\n{summary_at_blowup}" if exploded else ""), None)])
-            viewer.sync()
-            # Keep the motion at real-time speed.
-            remaining = m.opt.timestep - (time.perf_counter() - step_start)
-            if remaining > 0:
-                time.sleep(remaining)
     if exploded:
         summary += f"  [{summary_at_blowup}]"
     return summary
@@ -140,49 +122,158 @@ def run_variant(m, d, ref, exp, label, settings, seconds, viewer=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--headless", action="store_true",
-                        help="run without a window (for testing)")
+    parser.add_argument("--no-window", "--headless", action="store_true",
+                        help="terminal output only, no viewer")
     parser.add_argument("--exp", type=int, choices=[1, 2, 3],
                         help="run only this experiment")
     parser.add_argument("--seconds", type=float, default=None,
                         help="simulated seconds per setting "
-                             "(default: 5 with the viewer, 3 headless)")
+                             "(default: 3 in the terminal, 5 in the viewer)")
+    parser.add_argument("--speed", type=float, default=1.0,
+                        help="playback speed in the viewer (1 = real time)")
     args = parser.parse_args()
-    seconds = args.seconds or (3.0 if args.headless else 5.0)
+    seconds = args.seconds or 3.0
 
     ref = mujoco.MjModel.from_xml_path(XML)     # untouched copy of the file
     m = mujoco.MjModel.from_xml_path(XML)       # the one we modify
     d = mujoco.MjData(m)
     variants = [v for v in VARIANTS if args.exp in (None, v[0])]
 
-    viewer = None
-    if not args.headless:
-        viewer = mujoco.viewer.launch_passive(m, d)
-        with viewer.lock():
-            viewer.opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTPOINT] = True
-            viewer.opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTFORCE] = True
-            viewer.cam.lookat[:] = [0.35, 0, 0.5]
-            viewer.cam.distance = 2.0
-            viewer.cam.elevation = -15
-            viewer.cam.azimuth = 120
-
-    try:
-        for exp, label, settings in variants:
-            summary = run_variant(m, d, ref, exp, label, settings, seconds, viewer)
-            if summary is None:
-                print("Viewer closed.")
-                return
-            print(f"Experiment {exp} | {label:27} | after {seconds:g} s: {summary}")
-    finally:
-        if viewer is not None:
-            viewer.close()
+    for exp, label, settings in variants:
+        summary = run_variant(m, d, ref, exp, label, settings, seconds)
+        print(f"Experiment {exp} | {label:27} | after {seconds:g} s: {summary}")
 
     if args.exp in (None, 1):
         print("\n=== Slide 20, 'jitters at rest': first fixes at h = 5 ms "
-              "(headless, 3 s each) ===")
+              "(3 s each) ===")
         for label, settings in FIXES:
             summary = run_variant(m, d, ref, 1, label, settings, 3.0)
             print(f"{label:42}: {summary}")
+
+    if not args.no_window:
+        print("\nOpening the viewer: keys 1, 2, 3 pick the experiment, N the next.")
+        show_viewer(ref, args.exp or 1, args.seconds or 5.0, args.speed)
+
+
+# ==========================================================================
+# Viewer: one experiment at a time, all its settings side by side
+# ==========================================================================
+COLORS = [(0.9, 0.3, 0.3), (0.9, 0.7, 0.2), (0.3, 0.8, 0.3), (0.3, 0.6, 1.0)]
+KEY_1, KEY_N = 49, 78
+DY = 1.0             # distance between the copies of the scene [m]
+FIGS = {  # experiment: (title, y range, value from (world, state))
+    1: ("fastest box speed [m/s]", [0, 4],
+        lambda w, st: float(np.abs(w.d.qvel[:18]).max())),
+    2: ("bottom box sink [mm]", [0, 1.2],
+        lambda w, st: (TABLE_TOP + BOX_HALF - w.d.xpos[w.ids["box1"]][2]) * 1000),
+    3: ("cylinder slip [mm]", [0, 40],
+        lambda w, st: (0.7 - w.d.xpos[w.ids["cylinder"]][2]) * 1000),
+}
+
+
+def show_viewer(ref, first_exp, seconds, speed):
+    import viewer_tools as vt
+
+    stage = vt.stage_model(size=(1.5, 2.6), center=(0.3, 0))
+    ds = mujoco.MjData(stage)
+    st = {"exp": first_exp, "worlds": [], "t": 0.0, "wall": 0.0, "fig": None}
+
+    def build(exp):
+        """One World per setting of this experiment, side by side along y."""
+        rows = [v for v in VARIANTS if v[0] == exp]
+        worlds = []
+        for i, (_, label, settings) in enumerate(rows):
+            mw = mujoco.MjModel.from_xml_path(XML)
+            apply(mw, ref, settings)
+            y = DY * (i - (len(rows) - 1) / 2)
+            w = vt.World(mw, label, offset=(0, y, 0), key=mw.key("grasp").id,
+                         hide_planes=True, rgb=COLORS[i], blowup=1e3)
+            w.ids = {n: mw.body(n).id for n in ["box1", "box3", "cylinder"]}
+            w.state = {"t": 0.0}
+            worlds.append(w)
+        title, yr, _ = FIGS[exp]
+        st["fig"] = vt.make_figure(title, [0, seconds], yr,
+                                   [(w.name, w.rgb) for w in worlds],
+                                   yformat="%.1f")
+        st.update(exp=exp, worlds=worlds)
+        reset()
+
+    def reset():
+        for w in st["worlds"]:
+            w.reset()
+            w.state = {"t": 0.0}
+            measure(st["exp"], w.m, w.d, w.ids, w.state)
+        st["t"], st["wall"] = 0.0, 0.0
+        vt.clear_figure(st["fig"])
+
+    def advance(dt):
+        if st["t"] >= seconds:
+            return
+        start = time.perf_counter()
+        st["t"] = min(st["t"] + dt, seconds)
+        value = FIGS[st["exp"]][2]
+        for i, w in enumerate(st["worlds"]):
+            while not w.failed and w.t + 0.5 * w.h <= st["t"]:
+                w.step()
+                w.state["t"] = w.t
+                measure(st["exp"], w.m, w.d, w.ids, w.state)
+                if w.nsteps % max(1, int(0.01 / w.h)) == 0:
+                    vt.add_point(st["fig"], i, w.t, value(w, w.state))
+        st["wall"] += time.perf_counter() - start
+
+    def draw(scn, opt, pert):
+        for w in st["worlds"]:
+            w.draw(scn, opt, pert)
+            vt.add_label(scn, [0.0, w.offset[1] - 0.3, 0.95],
+                         w.name + ("  [" + w.failed + "]" if w.failed else ""),
+                         (1, 0.4, 0.4, 1) if w.failed else (*w.rgb, 1))
+
+    def panel():
+        rtf = st["t"] / st["wall"] if st["wall"] > 0 else 0.0
+        left = [f"Experiment {st['exp']}", f"t = {st['t']:.2f} s of {seconds:g}"]
+        right = [EXP_TITLES[st["exp"]],
+                 f"computed {rtf:.0f}x faster than real time (all together)"]
+        for w in st["worlds"]:
+            left.append(w.name)
+            right.append(short_summary(st["exp"], w)
+                         + (f"  [{w.failed}]" if w.failed else ""))
+        return "\n".join(left), "\n".join(right)
+
+    def select(exp):
+        return lambda: build(exp)
+
+    def next_exp():
+        build(st["exp"] % 3 + 1)
+
+    build(first_exp)
+    vt.run_viewer(stage, ds, advance=advance, reset=reset,
+                  single=lambda: advance(0.001), draw=draw,
+                  panels=lambda: [(vt.GRID.mjGRID_TOPLEFT, *panel())],
+                  figures=lambda: [st["fig"]],
+                  cam=dict(distance=4.4, elevation=-15, azimuth=150,
+                           lookat=[0.35, 0, 0.55]),
+                  contacts=True, speed=speed, single_help="+1 ms (when paused)",
+                  extra_keys={KEY_1: ("1 / 2 / 3", "pick the experiment",
+                                      select(1)),
+                              KEY_1 + 1: ("", "", select(2)),
+                              KEY_1 + 2: ("", "", select(3)),
+                              KEY_N: ("N", "next experiment", next_exp)},
+                  status=lambda: "finished: Backspace / N"
+                  if st["t"] >= seconds else None)
+
+
+def short_summary(exp, w):
+    """The measurement of measure(), shorter, for the panel."""
+    s = w.state
+    if exp == 1:
+        return (f"max speed after 1 s {s.get('speed', 0):.2g} m/s, "
+                f"top box max {s.get('ztop', 0):.3f} m")
+    return f"{FIGS[exp][0].split(' [')[0]} {FIGS[exp][2](w, s):.3f} mm"
+
+
+EXP_TITLES = {1: "time step, stiff contacts (solref -30000 -30)",
+              2: "timeconst: how far the bottom box sinks",
+              3: "friction cone: does the cylinder creep?"}
 
 
 if __name__ == "__main__":

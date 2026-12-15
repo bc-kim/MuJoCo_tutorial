@@ -6,16 +6,37 @@
      position-only answer reaches the point but tilts the gripper.
   4. Weighting the rows: metres vs radians.
 
+The script prints everything to the terminal first, then opens a MuJoCo
+viewer where both IKs run side by side, one iteration at a time, from the
+home pose: the solid arm is the 6-D IK (position + orientation), the orange
+ghost the position-only IK. Coordinate frames (x red, y green, z blue) are
+drawn at the target and at both tool centre points, with the approach axis
+extended as a line: the ghost reaches the point but its frame stays tilted.
+Plots: angle error and log10 position error per iteration.
+  Space pause / resume, Right arrow one iteration while paused,
+  Backspace restart, Enter change the orientation row weight.
+
 Run:   python 04_ik_orientation.py
+       python 04_ik_orientation.py --no-window    (terminal output only)
+macOS: mjpython 04_ik_orientation.py
 """
+
+import argparse
+import time
 
 import mujoco
 import numpy as np
 
+import viz
 from panda_scene import (DOWN, load_model, orientation_error, reset_home,
                          solve_ik, solve_ik_pose)
 
 np.set_printoptions(precision=4, suppress=True, linewidth=100)
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--no-window", action="store_true",
+                    help="terminal output only, no windows")
+args = parser.parse_args()
 
 
 def quat_from_axis_angle(axis, angle):
@@ -103,3 +124,136 @@ for wr in [0.01, 0.1, 0.5, 2.0]:
 print("With a small weight the orientation rows are tiny next to the")
 print("damping lambda^2, so they are neglected and converge slowly.")
 print("Weights of about 0.5-2 (1 rad ~ 0.5-2 m) balance both errors here.")
+
+
+# ==========================================================================
+# Window: position-only vs 6-D IK, iteration by iteration, with frames
+# ==========================================================================
+WEIGHTS = [0.01, 0.1, 0.5, 2.0]
+ITERS = 40
+ITER_DT = 0.4          # wall seconds per shown iteration
+POS_RGB, POSE_RGB = (1.0, 0.55, 0.15), (0.3, 0.7, 1.0)
+
+
+def tilt_deg(dd):
+    """Angle between the tcp approach axis (z) and straight down."""
+    z = dd.site_xmat[ee].reshape(3, 3)[:, 2]
+    return np.rad2deg(np.arccos(np.clip(-z[2], -1, 1)))
+
+
+def show_viewer():
+    import mujoco.viewer
+
+    d6 = mujoco.MjData(m)          # 6-D IK: the arm the viewer shows
+    d3 = mujoco.MjData(m)          # position-only IK: ghost
+    st = {"w": 2, "it": 0, "clock": 0.0}
+    fig_a = viz.make_figure("angle error [deg] / iter.", "", [0, ITERS],
+                            [0, 90], [("position only", POS_RGB),
+                                      ("6-D", POSE_RGB)],
+                            xformat="%.0f", yformat="%.0f")
+    fig_p = viz.make_figure("log10 pos. error [mm]", "", [0, ITERS],
+                            [-2, 3], [], xformat="%.0f", yformat="%.0f")
+    fig_p.linergb[0], fig_p.linergb[1] = POS_RGB, POSE_RGB
+
+    def next_weight():
+        st["w"] = (st["w"] + 1) % len(WEIGHTS)
+        keys.reset = True
+
+    keys = viz.Keys({viz.KEY_ENTER: next_weight})
+
+    def errors(dd):
+        mujoco.mj_forward(m, dd)
+        return (np.linalg.norm(target_pos - dd.site_xpos[ee]),
+                np.rad2deg(angle_between(m, dd, ee, DOWN)))
+
+    def record():
+        for line, dd in enumerate((d3, d6)):
+            e_pos, e_ang = errors(dd)
+            viz.add_point(fig_a, line, st["it"], e_ang)
+            viz.add_point(fig_p, line, st["it"],
+                          np.log10(max(e_pos * 1e3, 1e-2)))
+
+    def restart():
+        reset_home(m, d6)
+        reset_home(m, d3)
+        st.update(it=0, clock=0.0)
+        viz.clear(fig_a, fig_p)
+        record()
+
+    def iterate():
+        if st["it"] >= ITERS:
+            return
+        solve_ik(m, d3, target_pos, ee, iters=1)                  # slide 6
+        solve_ik_pose(m, d6, target_pos, DOWN, ee, iters=1,       # slide 8
+                      rot_weight=WEIGHTS[st["w"]])
+        st["it"] += 1
+        record()
+
+    def panel():
+        left = ["iteration", "rot weight", "", "pos. only (ghost)",
+                "6-D (solid)"]
+        right = [f"{st['it']} / {ITERS}", f"{WEIGHTS[st['w']]} m per rad",
+                 "pos     angle    tilt [deg]"]
+        for dd in (d3, d6):
+            e_pos, e_ang = errors(dd)
+            right.append(f"{e_pos * 1e3:.2f} mm  {e_ang:4.1f}  "
+                         f"{tilt_deg(dd):4.1f}")
+        return "\n".join(left), "\n".join(right)
+
+    R_down = np.zeros(9)
+    mujoco.mju_quat2Mat(R_down, DOWN)
+    frame_dt = 1 / 60
+    with mujoco.viewer.launch_passive(m, d6, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.lookat[:] = [0.3, 0.3, 0.25]
+        v.cam.distance, v.cam.azimuth, v.cam.elevation = 1.3, 300, -25
+        with v.lock():
+            restart()
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                with v.lock():
+                    restart()
+            with v.lock():
+                if not keys.paused:
+                    st["clock"] += frame_dt
+                    if st["clock"] >= ITER_DT:
+                        st["clock"] = 0.0
+                        iterate()
+                for _ in range(keys.take_single()):
+                    iterate()
+                mujoco.mj_forward(m, d6)
+                mujoco.mj_forward(m, d3)
+                keys.guard(v)               # undo the viewer's own toggles
+                scn = v.user_scn
+                scn.ngeom = 0
+                viz.add_ghost(scn, m, d3, v.opt, v.perturb,
+                              (*POS_RGB, 0.3))
+                viz.add_sphere(scn, target_pos, 0.012, (0.1, 0.9, 0.2, 0.8))
+                viz.add_frame(scn, target_pos, R_down, 0.12, 0.004, 0.5)
+                for dd, rgb in ((d3, POS_RGB), (d6, POSE_RGB)):
+                    x, R = dd.site_xpos[ee], dd.site_xmat[ee].reshape(3, 3)
+                    viz.add_frame(scn, x, R, 0.08, 0.005)
+                    viz.add_line(scn, x, x + 0.25 * R[:, 2], 3, (*rgb, 1))
+            v.sync()
+
+            status = ("finished: Backspace replays" if st["it"] >= ITERS else
+                      "PAUSED" if keys.paused else "running")
+            viz.overlay(v, [
+                ("topleft", *panel()),
+                ("topright", "part 1: +179 -> -179 deg\nangle subtraction"
+                 "\nquaternion error", "\n-358 deg\n+2 deg"),
+                ("bottomleft", *viz.help_panel(status, [
+                    ("Space, Right", "pause, one iteration"),
+                    ("Backspace", "restart from home"),
+                    ("Enter", "rot weight 0.01 / 0.1 / 0.5 / 2"),
+                    ("frames", "x red, y green, z blue"),
+                ])),
+            ], [fig_p, fig_a])
+            viz.pace(frame_start, frame_dt)
+
+
+if not args.no_window:
+    print("\nOpening the viewer (close it to quit).")
+    show_viewer()

@@ -8,27 +8,34 @@ Example code for Lecture 2. Each script matches one or more slides.
 | `arm_classes.xml` | 9 | The slide 9 default classes (`arm`, `visual`, `collision`) on a two-link arm |
 | `mug_single_hull.xml` | 17, 18, 23 | Model A: a mug whose mesh collides as one convex hull, with a ball dropped on it |
 | `mug.py` | 16–23 | Helper: builds the mug mesh, runs CoACD (cached), and assembles Model A or B with mjSpec |
-| `01_compiler_angle.py` | 3, 4 | Every top-level MJCF section in one file; `angle`, `autolimits` and `inertiafromgeom` in action |
-| `02_joint_types.py` | 5, 6 | nq/nv for free, ball, slide and hinge joints; `mj_differentiatePos` vs a plain difference |
-| `03_mass_inertia.py` | 7 | m = ρV and Iₓₓ = ⅓m(b² + c²) checked against MuJoCo; density, `shellinertia`, explicit `<inertial>` |
-| `04_two_link_arm.py` | 8 | The kinematic tree, values from `<default>`, the `ee` site against forward kinematics, free swing in the viewer |
-| `05_default_classes.py` | 9, 15 | Class inheritance, changing damping for the whole arm in one edit, visual vs collision groups |
-| `06_menagerie_and_urdf.py` | 10, 11 | Menagerie Panda; the Panda URDF loaded, saved with `mj_saveLastXML` and compared with Menagerie |
-| `07_mjspec.py` | 12, 13 | Slide 12 code; edit a loaded file; generate, randomize, attach (UR5e + Robotiq 2F-85), a small design search |
-| `08_check_model.py` | 14 | Slide 14 numbers, `mj_printModel`, and pictures with collision geoms, inertia boxes, joint axes and frames |
-| `09_collision_filtering.py` | 15 | The contype/conaffinity rule, predicted and then checked against MuJoCo's contacts |
-| `10_convex_hull.py` | 16–18 | conv(S) in 2D, the mesh hull and `maxhullvert`, a ball on the single hull vs hand-placed primitives |
-| `11_coacd_decompose.py` | 19–22 | CoACD on the mug, threshold sweep, writing one mesh asset and one collision geom per piece |
-| `12_mug_demo.py` | 23 | Demo: Model A vs Model B side by side (ball, handle, contacts, time per step), then other thresholds |
+| `01_compiler_angle.py` | 3, 4 | Every top-level MJCF section in one file; `angle`, `autolimits` and `inertiafromgeom` in action. **Window:** three pointers compiled from the same `range="0 90"` (degree / radian / `limited="false"`) pushed by one torque: one stops at 90°, one after 14.3 turns, one never; limit lines, live `jnt_range` panel, q(t) plot |
+| `02_joint_types.py` | 5, 6 | nq/nv for free, ball, slide and hinge joints; `mj_differentiatePos` vs a plain difference. **Window:** the four joint types moving side by side with live qpos/qvel (7 vs 6, 4 vs 3) and angular-velocity arrows; plot of true ω, `mj_differentiatePos` and the naive quaternion difference |
+| `03_mass_inertia.py` | 7 | m = ρV and Iₓₓ = ⅓m(b² + c²) checked against MuJoCo; density, `shellinertia`, explicit `<inertial>`. **Window:** four equal boxes (water, aluminium, 1 mm shell, CAD values) get the same torque pulse; inertia boxes drawn, panel compares mass, I_zz and ω = τt/I_zz, plot of the spin rates |
+| `04_two_link_arm.py` | 8 | The kinematic tree, values from `<default>`, the `ee` site against forward kinematics, free swing. **Window:** tree/default panel, site vs hand-FK ghost (difference live), end-effector trail, joint-velocity plot |
+| `05_default_classes.py` | 9, 15 | Class inheritance, changing damping for the whole arm in one edit, visual vs collision groups. **Window:** slide version (sphere visual) / `arm_classes.xml` with a ball / damping 5, spinning side by side; class/group/contype panel, live ball contacts, j1 speed plot for damping 1 vs 5 |
+| `06_menagerie_and_urdf.py` | 10, 11 | Menagerie Panda; the Panda URDF loaded, saved with `mj_saveLastXML` and compared with Menagerie. **Window:** Menagerie Panda (actuated, holds home) next to the converted URDF (no actuators, falls limp); comparison panel and link7 height plot |
+| `07_mjspec.py` | 12, 13 | Slide 12 code; edit a loaded file; generate, randomize, attach (UR5e + Robotiq 2F-85), a small design search. **Window:** all results in one scene (terrain, 7-link arm, UR5e + 2F-85 with the gripper cycling, best design reaching both targets, a new random object every 2 s); design-search plot |
+| `08_check_model.py` | 14 | Slide 14 numbers, `mj_printModel`, and pictures with collision geoms, inertia boxes, joint axes and frames. **Window:** Panda with those options on, next to the good and the broken (100× inertia) two-link arm; inertia-box panel per link, j2 speed plot |
+| `09_collision_filtering.py` | 15 | The contype/conaffinity rule, predicted and then checked against MuJoCo's contacts. **Window:** the spheres dropped on each other (robots overlap, object rests on them, visual falls through the floor); rule table with “seen” column, live contact pairs, height plot |
+| `10_convex_hull.py` | 16–18 | conv(S) in 2D, the mesh hull and `maxhullvert`, a ball on the single hull vs hand-placed primitives. **Windows:** viewer with single hull / 21 primitives / `maxhullvert=8` side by side, hulls drawn, balls dropped, height plot; then the 2D conv(S) plot |
+| `11_coacd_decompose.py` | 19–22 | CoACD on the mug, threshold sweep, writing one mesh asset and one collision geom per piece. **Window:** single hull + four thresholds side by side, pieces coloured, a ball in each, handle-hole marker green (open) or red (closed), the sweep table live, ball-height plot |
+| `12_mug_demo.py` | 23 | Demo: Model A vs Model B side by side (ball, handle, contacts, time per step), then other thresholds. **Window:** A and B with live ball height, lift and contacts next to µs/step; lift and contact-count plots |
 
 Outputs (images, plots, meshes, saved XML, `model.txt`) go to `outputs/`.
+
+Every numbered script prints its results to the terminal first and then opens a window that shows
+the same idea (the MuJoCo viewer with text panels and live plots; script 10 also a matplotlib
+plot). `--no-window` skips every window and keeps the terminal output and saved files. In the
+viewers: **Space** pause/resume, **Right arrow** one step while paused, **Backspace** restart; the
+side UI panels start hidden (Tab / Shift+Tab show them). Scripts with fast motion take `--speed`
+(e.g. `--speed 0.25` for slow motion). `viz.py` holds the small helpers the viewers share.
 
 ## Setup
 
 Tested with MuJoCo 4.1.0 and Python 3.12. With [uv](https://docs.astral.sh/uv/), from the repository root:
 
 ```bash
-uv sync
+uv sync --all-extras
 cd ch02
 uv run python 12_mug_demo.py
 ```
@@ -48,24 +55,27 @@ The Menagerie models and the Panda URDF are downloaded by `robot_descriptions` t
 ```bash
 python -m mujoco.viewer --mjcf=two_link.xml        # open a model in the viewer
 python -m mujoco.viewer --mjcf=arm_classes.xml     # keys 2 and 3 toggle visual / collision
-python 01_compiler_angle.py
+python 01_compiler_angle.py                        # macOS: mjpython 01_compiler_angle.py
 python 02_joint_types.py
 python 03_mass_inertia.py
-python 04_two_link_arm.py                          # macOS: mjpython 04_two_link_arm.py
+python 04_two_link_arm.py --speed 0.25             # slow motion
 python 05_default_classes.py
-python 06_menagerie_and_urdf.py                    # opens the Panda scene at the end
+python 06_menagerie_and_urdf.py                    # Menagerie vs URDF Panda at the end
 python 07_mjspec.py
 python 08_check_model.py                           # viewer with the check options on
 python 09_collision_filtering.py
-python 10_convex_hull.py --show
+python 10_convex_hull.py                           # viewer, then the 2D plot
 python 11_coacd_decompose.py                       # first run: CoACD, 1-3 min
 python -m mujoco.viewer --mjcf=outputs/mug_coacd.xml
 python 12_mug_demo.py                              # Model A left, Model B right
 python 12_mug_demo.py --threshold 0.1
+python 03_mass_inertia.py --no-window              # any script: terminal output only
 ```
 
-Every script that opens a viewer also takes `--headless`: the same run without a window,
-with the results printed. `mug_single_hull.xml` needs `outputs/mug.obj`; run `python mug.py`
+On macOS start the scripts that open a viewer with `mjpython` instead of `python`.
+`--headless` still works as another name for `--no-window` in 04, 06, 08 and 12.
+
+`mug_single_hull.xml` needs `outputs/mug.obj`; run `python mug.py`
 (or any of scripts 10–12) first.
 
 CoACD takes 1–3 minutes per threshold on this mug, so `mug.py` caches the pieces in

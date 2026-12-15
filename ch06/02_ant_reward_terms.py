@@ -10,17 +10,43 @@ Part 2 (slide 13): terminated vs truncated.
   - What the two flags mean for the critic: the value target of the last step
     with and without bootstrapping, and how Stable-Baselines3 tells them apart.
 
+The script prints both parts to the terminal, then opens:
+  1. MuJoCo viewer: Ant-v5 under random actions. A live plot shows each
+     reward term of every step (forward, survive, ctrl, contact) and their
+     sum; a second plot shows the torso height against the healthy window.
+     The panel adds the terms up over the episode and says why it ended.
+     Space pauses, Right arrow does one env.step while paused, Backspace
+     resets, Enter switches between gentle (|a| <= 0.3) and full random actions.
+  2. Matplotlib: the four terms of the 10 terminal episodes stacked per
+     episode, and the torso height of each episode with the healthy window.
+
 Run:   python 02_ant_reward_terms.py
+       python 02_ant_reward_terms.py --no-window   (terminal output only)
 """
 
+import argparse
+from pathlib import Path
+
 import gymnasium as gym
+import matplotlib
 import numpy as np
 from stable_baselines3.common.env_util import make_vec_env
+
+HERE = Path(__file__).parent
+OUT = HERE / "outputs"
+OUT.mkdir(exist_ok=True)
 
 TERMS = ["reward_forward", "reward_survive", "reward_ctrl", "reward_contact"]
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output only, no windows")
+    args = parser.parse_args()
+    if args.no_window:
+        matplotlib.use("Agg")
+
     # ----------------------------------------------------------------------
     # 1. Slide 12: the reward terms of Ant-v5
     # ----------------------------------------------------------------------
@@ -37,11 +63,13 @@ def main():
     rng = np.random.default_rng(0)
     sums = {k: [] for k in TERMS}
     lengths, reasons = [], []
+    heights = []                                  # torso z per step, for the plot
     max_err = 0.0
     for ep in range(10):
         obs, info = env.reset(seed=ep)
         acc = dict.fromkeys(TERMS, 0.0)
         steps = 0
+        heights.append([u.data.qpos[2]])
         while True:
             # Episodes 0-4: gentle random actions (|a| <= 0.3), which usually
             # last until the time limit. Episodes 5-9: full-range random
@@ -50,6 +78,7 @@ def main():
             action = rng.uniform(-scale, scale, 8)
             obs, reward, terminated, truncated, info = env.step(action)
             steps += 1
+            heights[-1].append(u.data.qpos[2])
             for k in TERMS:
                 acc[k] += info[k]
             max_err = max(max_err, abs(reward - sum(info[k] for k in TERMS)))
@@ -103,6 +132,130 @@ def main():
           f" 'terminal_observation' in info: {'terminal_observation' in infos[0]}")
     print("  (VecEnv merges both flags into one 'done'; the info key keeps them apart.)")
     venv.close()
+
+    if not args.no_window:
+        print("\nOpening the viewer: close it to see the plot of the 10 episodes.")
+        show_viewer()
+    plot_episodes(sums, lengths, reasons, heights, u._healthy_z_range,
+                  show=not args.no_window)
+
+
+# ==========================================================================
+# Viewer: the reward terms of every step, live
+# ==========================================================================
+LABELS = ["forward", "survive", "ctrl", "contact"]
+
+
+def show_viewer():
+    from viz import (COLORS, KEY_ENTER, add_point, clear_figure, make_figure,
+                     run_gym_viewer, scroll_x, set_hline)
+
+    env = gym.make("Ant-v5")
+    u = env.unwrapped
+    lo, hi = u._healthy_z_range
+    rng = np.random.default_rng(1)
+    width = 150                                   # steps shown in the plots
+    colors = COLORS[:4] + [(1.0, 1.0, 1.0)]
+    fig_r = make_figure("reward terms per step", "step", names=LABELS + ["reward"],
+                        colors=colors, xrange=(0, width), yrange=(-2, 2),
+                        xformat="%.0f", grid=(3, 5))
+    fig_z = make_figure("torso height z [m]", "step",
+                        names=["z", "healthy min", "healthy max"],
+                        xrange=(0, width), yrange=(0, 1.4), xformat="%.0f", grid=(3, 3))
+    mode = {"scale": 1.0}
+
+    def on_reset(ep):
+        ep.mode["acc"] = dict.fromkeys(TERMS, 0.0)
+        clear_figure(fig_r, xrange=(0, width), yrange=(-2, 2))
+        clear_figure(fig_z, xrange=(0, width))
+
+    def on_step(ep):
+        for i, k in enumerate(TERMS):
+            ep.mode["acc"][k] += ep.info[k]
+            add_point(fig_r, i, ep.step, ep.info[k])
+        add_point(fig_r, 4, ep.step, ep.reward)
+        add_point(fig_z, 0, ep.step, u.data.qpos[2])
+        for f in (fig_r, fig_z):
+            scroll_x(f, ep.step, width)
+        x0, x1 = fig_z.range[0]
+        set_hline(fig_z, 1, x0, x1, lo)
+        set_hline(fig_z, 2, x0, x1, hi)
+
+    def policy(obs, ep):
+        s = mode["scale"]
+        return rng.uniform(-s, s, 8)
+
+    def on_key(code, ep):                         # Enter: gentle / full actions
+        mode["scale"] = 0.3 if mode["scale"] == 1.0 else 1.0
+        return True                               # start a new episode
+
+    def panel(ep):
+        acc = ep.mode["acc"]
+        z = u.data.qpos[2]
+        if ep.terminated:
+            why = f"TERMINATED: torso z = {z:.2f} m, outside {lo}-{hi}"
+        elif ep.truncated:
+            why = "TRUNCATED: time limit of 1000 steps"
+        else:
+            why = "running"
+        labels = [f"random actions |a| <= {mode['scale']}", "term       weight"]
+        values = [f"episode {ep.count}, step {ep.step}",
+                  "this step     sum over episode"]
+        weights = [f"{u._forward_reward_weight} x vx", f"{u._healthy_reward} if healthy",
+                   f"-{u._ctrl_cost_weight} x |a|^2", f"-{u._contact_cost_weight} x |F|^2"]
+        for k, name, w in zip(TERMS, LABELS, weights):
+            labels.append(f"{name:9}  {w}")
+            values.append(f"{ep.info.get(k, 0.0):+8.3f}      {acc[k]:+9.2f}")
+        labels += ["reward = sum of the 4", "torso z", "episode"]
+        values += [f"{ep.reward:+8.3f}      {ep.ret:+9.2f}", f"{z:.3f} m", why]
+        return "\n".join(labels), "\n".join(values)
+
+    run_gym_viewer(env, policy, dt=u.dt, seed=0, panel=panel, on_step=on_step,
+                   on_reset=on_reset, on_key=on_key, extra_keys=[KEY_ENTER],
+                   help_extra=[("Enter", "gentle / full random actions")],
+                   figures=[fig_r, fig_z], hold=1.5,
+                   camera=dict(distance=4.5, elevation=-20, azimuth=120),
+                   track_body="torso", title_text="Ant-v5 reward terms")
+    env.close()
+
+
+def plot_episodes(sums, lengths, reasons, heights, z_range, show):
+    import matplotlib.pyplot as plt
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.6))
+    n = len(lengths)
+    x = np.arange(n)
+    pos, neg = np.zeros(n), np.zeros(n)
+    for k, name in zip(TERMS, LABELS):          # stack: gains up, costs down
+        vals = np.array(sums[k])
+        base = np.where(vals >= 0, pos, neg)
+        ax1.bar(x, vals, bottom=base, label=name)
+        pos += np.maximum(vals, 0)
+        neg += np.minimum(vals, 0)
+    total = sum(np.array(sums[k]) for k in TERMS)
+    ax1.plot(x, total, "k_", ms=18, mew=2, label="return (sum)")
+    ax1.axhline(0, color="gray", lw=0.8)
+    ax1.set_xticks(x, [f"{i}\n{n_}\n{'term' if r.startswith('term') else 'trunc'}"
+                       for i, (n_, r) in enumerate(zip(lengths, reasons))], fontsize=8)
+    ax1.set(xlabel="episode / steps / how it ended  (0-4 gentle, 5-9 full random)",
+            ylabel="sum over the episode", title="Ant-v5: the four reward terms")
+    ax1.legend(fontsize=8)
+
+    for i, h in enumerate(heights):
+        ax2.plot(np.arange(1, len(h) + 1), h, lw=1,
+                 label="gentle" if i == 0 else "full range" if i == 5 else None,
+                 color="tab:blue" if i < 5 else "tab:red", alpha=0.8)
+    ax2.axhspan(*z_range, color="tab:green", alpha=0.1, label="healthy window")
+    ax2.set_xscale("log")
+    ax2.set(xlabel="step (log scale)", ylabel="torso z [m]",
+            title="Why episodes end: torso height per episode")
+    ax2.legend(fontsize=8)
+    fig.tight_layout()
+    png = OUT / "ant_reward_terms.png"
+    fig.savefig(png, dpi=120)
+    print(f"Saved {png}")
+    if show:
+        plt.show()
 
 
 if __name__ == "__main__":

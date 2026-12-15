@@ -7,15 +7,37 @@
 The script uses the Menagerie Franka Panda with a box on the floor
 (pick_place_scene.xml) and a "tcp" site between the fingertips.
 
+The script prints everything to the terminal first, then opens a MuJoCo
+viewer: the seven columns of the position Jacobian drawn as arrows at the
+tcp (column i = how the tcp moves per rad of joint i). One joint at a time
+swings back and forth; a white arrow shows the linear prediction J dq from
+the start pose and the orange trace the true path, so you see where the
+linearisation holds. Panels list J and compare dx with J dq; the plots show
+|dx| vs |J dq| and their difference.
+  Space pause / resume, Right arrow one frame (when paused), Backspace
+  restart, 1-7 pick the joint, A change the swing amplitude, I show the two
+  IK answers of part 2 as ghosts.
+
 Run:   python 01_jacobian.py
+       python 01_jacobian.py --no-window    (terminal output only)
+macOS: mjpython 01_jacobian.py
 """
+
+import argparse
+import time
 
 import mujoco
 import numpy as np
 
-from panda_scene import load_model, reset_home, solve_ik
+import viz
+from panda_scene import HOME, load_model, reset_home, solve_ik
 
 np.set_printoptions(precision=4, suppress=True, linewidth=100)
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--no-window", action="store_true",
+                    help="terminal output only, no windows")
+args = parser.parse_args()
 
 m = load_model()
 d = mujoco.MjData(m)
@@ -38,11 +60,13 @@ print(f"tcp pos  = {d.site_xpos[ee]}  (computed by mj_forward)")
 print("\n=== 2. Inverse kinematics: same target, different answers ===")
 target = np.array([0.45, 0.15, 0.30])
 d_plan = mujoco.MjData(m)      # planning copy, as on slide 6
+ik_answers = []                # kept for the viewer
 for start_j1 in (0.0, 1.0):
     reset_home(m, d_plan)
     d_plan.qpos[0] = start_j1          # rotate the base joint first
     q = solve_ik(m, d_plan, target, ee)
     err = np.linalg.norm(target - d_plan.site_xpos[ee])
+    ik_answers.append(q)
     print(f"start joint1 = {start_j1:.1f} -> q = {q[:7]}, error = {err * 1e3:.3f} mm")
 
 # --------------------------------------------------------------------------
@@ -107,3 +131,174 @@ mujoco.mj_jacSite(m, d, fresh, None, ee)
 print(f"max |J_stale - J_fresh| = {np.abs(stale - fresh).max():.3f}")
 print("The stale Jacobian belongs to the old pose. Call mj_forward (or at")
 print("least mj_kinematics and mj_comPos) after changing qpos.")
+
+
+# ==========================================================================
+# Window: the Jacobian columns as arrows at the tcp
+# ==========================================================================
+SWING_T = 3.0                          # seconds per back-and-forth swing
+AMPLITUDES = [0.05, 0.25, 0.6]         # rad; the largest shows the limits
+ARROW_SCALE = 0.4                      # metres of arrow per (m/rad)
+COLORS = [(0.95, 0.3, 0.3), (0.95, 0.6, 0.2), (0.9, 0.9, 0.2),
+          (0.3, 0.85, 0.3), (0.2, 0.8, 0.9), (0.35, 0.45, 1.0),
+          (0.8, 0.4, 0.95)]
+
+
+def show_viewer():
+    import mujoco.viewer
+
+    dv = mujoco.MjData(m)              # the arm shown in the viewer
+    d_ghost = mujoco.MjData(m)
+    st = {"joint": 0, "amp": 1, "phase": 0.0, "ik": False}
+    trace = []
+    fig_dx = viz.make_figure("|dx|, |J dq| [mm]", "",
+                             [0, SWING_T], [0, 200],
+                             [("|dx| true", (1.0, 0.55, 0.1)),
+                              ("|J dq| linear", (1, 1, 1))], yformat="%.0f")
+    fig_err = viz.make_figure("|dx - J dq| [mm]", "",
+                              [0, SWING_T], [0, 40], [], yformat="%.0f")
+    fig_err.linergb[0] = (0.9, 0.3, 0.3)
+
+    def pick(j):
+        st["joint"] = j
+        keys.reset = True
+
+    def next_amp():
+        st["amp"] = (st["amp"] + 1) % len(AMPLITUDES)
+        keys.reset = True
+
+    def toggle_ik():
+        st["ik"] = not st["ik"]
+
+    extra = {viz.key(str(i + 1)): (lambda i=i: pick(i)) for i in range(7)}
+    extra[viz.key("A")] = next_amp
+    extra[viz.key("I")] = toggle_ik
+    keys = viz.Keys(extra)
+
+    def restart():
+        reset_home(m, dv)
+        st["phase"] = 0.0
+        trace.clear()
+        viz.clear(fig_dx, fig_err)
+
+    restart()
+    x_home = dv.site_xpos[ee].copy()
+    J_home = np.zeros((3, m.nv))
+    mujoco.mj_jacSite(m, dv, J_home, None, ee)
+    J_now = np.zeros((3, m.nv))
+    frame_dt = 1 / 30
+    pred = {"dx": np.zeros(3), "lin": np.zeros(3), "dq": 0.0}
+
+    def advance(dt):
+        st["phase"] += dt
+        if st["phase"] >= SWING_T:     # next joint after one full swing
+            st["phase"] = 0.0
+            st["joint"] = (st["joint"] + 1) % 7
+            trace.clear()
+            viz.clear(fig_dx, fig_err)
+        k, A = st["joint"], AMPLITUDES[st["amp"]]
+        dq = A * np.sin(2 * np.pi * st["phase"] / SWING_T)
+        dv.qpos[:7] = HOME
+        dv.qpos[k] += dq
+        mujoco.mj_forward(m, dv)       # kinematics only: no physics here
+        dx = dv.site_xpos[ee] - x_home
+        lin = J_home[:, k] * dq        # first-order prediction
+        pred.update(dx=dx, lin=lin, dq=dq)
+        trace.append(dv.site_xpos[ee].copy())
+        viz.add_point(fig_dx, 0, st["phase"], np.linalg.norm(dx) * 1e3)
+        viz.add_point(fig_dx, 1, st["phase"], np.linalg.norm(lin) * 1e3)
+        viz.add_point(fig_err, 0, st["phase"],
+                      np.linalg.norm(dx - lin) * 1e3)
+
+    def jacobian_panel():
+        k = st["joint"]
+        left = ["J (mj_jacSite, tcp)"]
+        right = ["dx/dq  [m/rad]"]
+        for i in range(7):
+            c = J_now[:, i]
+            left.append(f"{'>' if i == k else ' '} joint {i + 1}")
+            right.append(f"{c[0]:+.2f} {c[1]:+.2f} {c[2]:+.2f}")
+        left.append("dofs 7-14")
+        right.append(f"max {np.abs(J_now[:, 7:]).max():.2f} (fingers, box)")
+        return "\n".join(left), "\n".join(right)
+
+    def check_panel():
+        dx, lin = pred["dx"] * 1e3, pred["lin"] * 1e3
+        nd = np.linalg.norm(dx)
+        rel = np.linalg.norm(dx - lin) / nd if nd > 1e-9 else 0.0
+        left = ["dx = J dq ?", "joint, dq", "true dx [mm]", "J dq [mm]",
+                "difference"]
+        right = ["", f"{st['joint'] + 1}, {pred['dq']:+.3f} rad",
+                 f"{dx[0]:+.1f} {dx[1]:+.1f} {dx[2]:+.1f}",
+                 f"{lin[0]:+.1f} {lin[1]:+.1f} {lin[2]:+.1f}",
+                 f"{rel * 100:.2f} % of |dx|"]
+        return "\n".join(left), "\n".join(right)
+
+    with mujoco.viewer.launch_passive(m, dv, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.lookat[:] = [0.4, 0.0, 0.4]
+        v.cam.distance, v.cam.azimuth, v.cam.elevation = 1.4, 130, -15
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                with v.lock():
+                    restart()
+            n = 0 if keys.paused else 1
+            n += keys.take_single()
+            with v.lock():
+                for _ in range(n):
+                    advance(frame_dt)
+                if n == 0:
+                    mujoco.mj_forward(m, dv)   # e.g. after a viewer reset
+                mujoco.mj_jacSite(m, dv, J_now, None, ee)
+                keys.guard(v)               # undo the viewer's own toggles
+                scn = v.user_scn
+                scn.ngeom = 0
+                x = dv.site_xpos[ee]
+                k = st["joint"]
+                for i in range(7):             # the 7 arm columns
+                    alpha = 1.0 if i == k else 0.35
+                    viz.add_arrow(scn, x, x + ARROW_SCALE * J_now[:, i],
+                                  0.006 if i == k else 0.004,
+                                  (*COLORS[i], alpha))
+                # Axis of the moving joint.
+                jid = m.joint(f"joint{k + 1}").id
+                a = dv.xanchor[jid]
+                viz.add_arrow(scn, a - 0.08 * dv.xaxis[jid],
+                              a + 0.12 * dv.xaxis[jid], 0.008,
+                              (*COLORS[k], 0.9))
+                # Linear prediction from the start pose vs the true path.
+                viz.add_sphere(scn, x_home, 0.008, (1, 1, 1, 0.8))
+                viz.add_arrow(scn, x_home, x_home + pred["lin"], 0.003,
+                              (1, 1, 1, 0.9))
+                viz.add_polyline(scn, trace[::2] + trace[-1:], 3,
+                                 (1.0, 0.55, 0.1, 1))
+                viz.add_sphere(scn, x, 0.01, (1.0, 0.55, 0.1, 1))
+                if st["ik"]:
+                    viz.add_sphere(scn, target, 0.015, (0.1, 0.9, 0.2, 0.9))
+                    for q, rgba in zip(ik_answers, [(0.3, 0.5, 1.0, 0.35),
+                                                    (1.0, 0.4, 0.8, 0.35)]):
+                        d_ghost.qpos[:] = q
+                        mujoco.mj_kinematics(m, d_ghost)
+                        viz.add_ghost(scn, m, d_ghost, v.opt, v.perturb, rgba)
+            v.sync()
+
+            # Overlays OUTSIDE v.lock() (inside, they freeze the viewer).
+            status = "PAUSED" if keys.paused else "running"
+            viz.overlay(v, [
+                ("topleft", *jacobian_panel()),
+                ("topright", *check_panel()),
+                ("bottomleft", *viz.help_panel(status, [
+                    ("Space, Right", "pause, one frame"),
+                    ("Backspace", "restart"),
+                    ("1-7, A", f"joint, amplitude {AMPLITUDES[st['amp']]}"),
+                    ("I", "IK answers " + ("on" if st["ik"] else "off")),
+                ])),
+            ], [fig_err, fig_dx])
+            viz.pace(frame_start, frame_dt)
+
+
+if not args.no_window:
+    print("\nOpening the viewer (close it to quit).")
+    show_viewer()

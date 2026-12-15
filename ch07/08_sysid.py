@@ -13,8 +13,18 @@ noise. Then we do what the slide says:
   6. Many candidate parameter sets in parallel (speaker notes), here with
      mujoco.rollout over a list of models on all CPU cores.
 
-Run:   python 08_sysid.py           (saves a plot to outputs/)
-       python 08_sysid.py --show
+After the terminal output two windows open:
+  1. MuJoCo viewer: four arms replay the same logged commands side by side,
+     the 'real' robot (gray), the initial guess p0 (red), the slide's fit
+     with one value for all joints (blue) and the per-joint fit (green).
+     The green arm moves exactly with the gray one; the others drift.
+     Space pauses, Right arrow steps 10 ms, Backspace replays the log.
+  2. Matplotlib: commands, and fitted vs 'real' joint angles
+     (also saved to outputs/sysid.png).
+
+Run:   python 08_sysid.py               (viewer, then the plot)
+       python 08_sysid.py --no-viewer   (the plot window only)
+       python 08_sysid.py --no-window   (terminal + saved plot only)
 """
 
 import argparse
@@ -27,6 +37,8 @@ import mujoco
 import numpy as np
 from mujoco import rollout
 from scipy.optimize import least_squares
+
+import vis
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -99,9 +111,14 @@ def replay(m, commands, data=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--show", action="store_true")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and saved plot only")
+    parser.add_argument("--no-viewer", action="store_true",
+                        help="skip the MuJoCo viewer, show only the plot")
+    parser.add_argument("--show", action="store_true",
+                        help="(default now; kept for old command lines)")
     args = parser.parse_args()
-    if not args.show:
+    if args.no_window:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -258,8 +275,139 @@ def main():
     png = OUT / "sysid.png"
     fig.savefig(png, dpi=120)
     print(f"\nSaved {png}")
-    if args.show:
+    if not args.no_window:
+        if not args.no_viewer:
+            print("\nOpening the viewer: close it to see the plot.")
+            show_viewer(commands, q_real, {
+                "initial guess p0": (p0[[0, 0]], p0[[1, 1]], p0[[2, 2]]),
+                "slide: one value": (p[[0, 0]], p[[1, 1]], p[[2, 2]]),
+                "per-joint fit": (p6[0:2], p6[2:4], p6[4:6])})
         plt.show()
+
+
+# ==========================================================================
+# Viewer: the 'real' arm and the fitted models, replaying the same log
+# ==========================================================================
+SPACING = 1.2                    # [m] between the arms (x direction)
+SAMPLES_PER_FRAME = 2            # 2 x 10 ms of log per frame (real time)
+# The same arm plus a floor, a light and a sky, for the viewer only (the
+# arm never reaches the floor, so the physics is unchanged).
+VIEW_XML = ARM_XML.replace("<worldbody>", """
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1=".45 .55 .65" rgb2="0 0 0"
+             width="32" height="512"/>
+    <texture name="grid" type="2d" builtin="checker" rgb1=".25 .28 .32"
+             rgb2=".18 .2 .24" width="300" height="300"/>
+    <material name="grid" texture="grid" texrepeat="4 4" texuniform="true"/>
+  </asset>
+  <worldbody>
+    <light pos="1.8 -3 4" dir="0 0.6 -1"/>
+    <geom name="floor" type="plane" pos="1.8 0 0" size="3 1.5 0.05"
+          material="grid"/>""")
+
+
+def show_viewer(commands, q_real, fits):
+    import mujoco.viewer
+
+    names = ["'real' robot"] + list(fits)
+    short = ["real", "guess p0", "1 value (slide)", "per joint"]
+    colors = [(0.6, 0.6, 0.6), (0.85, 0.3, 0.2), (0.2, 0.5, 0.95),
+              (0.25, 0.75, 0.3)]
+    models = [mujoco.MjModel.from_xml_string(VIEW_XML) for _ in names]
+    set_params(models[0], **TRUE)
+    for mk, prm in zip(models[1:], fits.values()):
+        set_params(mk, *prm)
+    for mk, rgb in zip(models, colors):
+        arm = mk.geom_type != mujoco.mjtGeom.mjGEOM_PLANE
+        mk.geom_rgba[arm, :3] = rgb
+    datas = [mujoco.MjData(mk) for mk in models]
+    offsets = [np.array([k * SPACING, 0, 0]) for k in range(len(models))]
+    sub = int(round(CTRL_DT / models[0].opt.timestep))
+    n_log = len(commands)
+
+    fig_q = vis.make_figure("elbow angle [rad]", xrange=[0, T_LOG],
+                            yrange=[-3.2, 3.2], lines=list(zip(names, colors)))
+    fig_e = vis.make_figure("|angle - real| [rad]", xrange=[0, T_LOG],
+                            yrange=[0, 1.0], lines=list(zip(names[1:],
+                                                             colors[1:])))
+    keys = vis.Keys()
+    state = {"k": 0}
+
+    def reset():
+        for mk, dk in zip(models, datas):
+            mujoco.mj_resetData(mk, dk)
+            mujoco.mj_forward(mk, dk)
+        state["k"] = 0
+        state["sq"] = np.zeros(len(models))
+        vis.clear(fig_q)
+        vis.clear(fig_e)
+
+    def one_sample():
+        """Apply one logged command for 10 ms to every arm."""
+        k = state["k"]
+        if k >= n_log:
+            return
+        for mk, dk in zip(models, datas):
+            dk.ctrl[:] = commands[k]
+            for _ in range(sub):
+                mujoco.mj_step(mk, dk)
+        state["k"] = k + 1
+        t = (k + 1) * CTRL_DT
+        for i, dk in enumerate(datas):
+            err = dk.qpos - datas[0].qpos
+            state["sq"][i] += np.sum(err ** 2)
+            vis.add_point(fig_q, i, t, dk.qpos[1])
+            if i > 0:
+                vis.add_point(fig_e, i - 1, t, np.abs(err).max())
+
+    reset()
+    # The viewer draws the 'real' arm; the fitted arms are added each frame.
+    with mujoco.viewer.launch_passive(models[0], datas[0], key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 4.8, -3, 90
+        v.cam.lookat[:] = [1.5 * SPACING, 0, 0.7]
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                with v.lock():
+                    reset()
+            for _ in range(keys.n_steps(SAMPLES_PER_FRAME)):
+                one_sample()
+            with v.lock():
+                v.user_scn.ngeom = 0
+                for i in range(1, len(models)):
+                    vis.add_world(v.user_scn, models[i], datas[i], v.opt,
+                                  v.perturb, offsets[i])
+                for i, name in enumerate(names):
+                    vis.add_marker(v.user_scn, mujoco.mjtGeom.mjGEOM_SPHERE,
+                                   [0.04] * 3, offsets[i] + [0, 0, 1],
+                                   (0.2, 0.2, 0.2, 1))
+                    vis.add_label(v.user_scn, offsets[i] + [0, 0, 1.12],
+                                  short[i])
+            v.sync()
+
+            k = state["k"]
+            rms = np.sqrt(state["sq"] / max(k, 1) / 2) * 1e3
+            labels, values = [f"replay t = {k * CTRL_DT:.2f} / {T_LOG:.0f} s"
+                              + ("  (done: Backspace)" if k >= n_log else ""),
+                              ""], ["", "armature   damping   frictionloss"
+                                    "   RMS vs real"]
+            for i, (name, mk) in enumerate(zip(names, models)):
+                labels.append(name)
+                values.append(
+                    " ".join(f"{a:.3f}/{b:.3f}" for a, b in
+                             (mk.dof_armature, mk.dof_damping,
+                              mk.dof_frictionloss))
+                    + ("" if i == 0 else f"   {rms[i]:6.1f} mrad"))
+            vis.overlay(v, [
+                (vis.GRID.mjGRID_TOPLEFT, "\n".join(labels),
+                 "\n".join(values)),
+                (vis.GRID.mjGRID_BOTTOMLEFT, *vis.help_panel(
+                    keys, [("values", "shoulder / elbow"),
+                           ("one step", "10 ms of the log")])),
+            ], [fig_q, fig_e])
+            vis.pace(frame_start, SAMPLES_PER_FRAME * CTRL_DT)
 
 
 if __name__ == "__main__":

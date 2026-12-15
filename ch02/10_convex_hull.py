@@ -8,12 +8,26 @@
        single hull            the ball rests on top of the opening
        hand-placed primitives the ball falls inside (the first fix)
 
-Run:   python 10_convex_hull.py          (saves plots/images to outputs/)
-       python 10_convex_hull.py --show   (also opens the 2D plot)
+After the terminal output, two windows open:
+  1. MuJoCo viewer: three mugs side by side, a ball dropped into each,
+     with the convex hulls drawn (Rendering > Convex Hull):
+       left   single convex hull          the ball stops on the opening
+       middle 21 hand-placed primitives   the ball falls inside
+       right  single hull, maxhullvert=8  coarser hull, still closed
+     A panel shows ball heights and hull sizes, a plot the ball heights.
+     Space pauses, Right arrow steps once while paused, Backspace drops
+     the balls again.
+  2. Matplotlib: conv(S) of the cup cross-section (slide 16).
+
+Run:   python 10_convex_hull.py              (saves plots/images to outputs/)
+       python 10_convex_hull.py --speed 1    (real time; default 0.5x)
+       python 10_convex_hull.py --no-window  (files and terminal only)
 Also:  python -m mujoco.viewer --mjcf=mug_single_hull.xml
+macOS: mjpython 10_convex_hull.py
 """
 
 import argparse
+import time
 from pathlib import Path
 
 import matplotlib
@@ -24,6 +38,7 @@ import trimesh
 from scipy.spatial import ConvexHull, Delaunay
 
 import mug
+import viz
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -161,18 +176,132 @@ def section_3_ball():
     print(f"Saved {png} (left: single hull, right: primitives)")
 
 
+# ==========================================================================
+# Viewer: the three collision models side by side
+# ==========================================================================
+MUGS = [  # label, x, ball colour
+    ("single hull", -0.13, (0.85, 0.25, 0.2)),
+    ("21 primitives", 0.0, (0.2, 0.5, 0.95)),
+    ("hull, maxhullvert 8", 0.13, (0.25, 0.7, 0.3)),
+]
+T_DROP = 1.5
+
+
+def side_by_side() -> mujoco.MjModel:
+    """One model with all three mugs (one model, so the viewer has every
+    mesh and hull) and a ball above each."""
+    spec = primitive_cup()                   # primitives mug "mug" at x = 0
+    spec.body("mug").pos = [MUGS[1][1], 0, 0]
+    spec.body("ball").pos = [MUGS[1][1], 0, 0.2]
+    spec.geom("ball").rgba = list(MUGS[1][2]) + [1]
+    for (label, x, rgb), mhv, name in [(MUGS[0], -1, "hull"),
+                                       (MUGS[2], 8, "hull8")]:
+        mesh = spec.add_mesh(name=f"{name}_mesh", file="mug.obj")
+        mesh.maxhullvert = mhv
+        body = spec.worldbody.add_body(name=name, pos=[x, 0, 0])
+        body.add_geom(type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"{name}_mesh",
+                      rgba=[0.95, 0.85, 0.6, 1])
+        ball = spec.worldbody.add_body(name=f"{name}_ball", pos=[x, 0, 0.2])
+        ball.add_freejoint()
+        ball.add_geom(type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[0.015, 0, 0],
+                      rgba=list(rgb) + [1])
+    return spec.compile()
+
+
+def show_viewer(speed: float):
+    import mujoco.viewer
+
+    m = side_by_side()
+    d = mujoco.MjData(m)
+    balls = ["hull_ball", "ball", "hull8_ball"]
+    hulls = {"single hull": hull_counts(m, m.mesh("hull_mesh").id),
+             "hull, maxhullvert 8": hull_counts(m, m.mesh("hull8_mesh").id)}
+    keys = viz.Keys()
+    fig = viz.make_figure("ball height z [mm]", [0, T_DROP], [0, 200],
+                          [(lbl, rgb) for lbl, _, rgb in MUGS],
+                          grid=(4, 5), yformat="%.0f")
+
+    def reset():
+        mujoco.mj_resetData(m, d)
+        mujoco.mj_forward(m, d)
+        viz.clear(fig)
+
+    def tick():
+        if d.time >= T_DROP:
+            return
+        mujoco.mj_step(m, d)
+        if round(d.time / m.opt.timestep) % 5 == 0:
+            for i, b in enumerate(balls):
+                viz.add_point(fig, i, d.time, d.body(b).xpos[2] * 1e3)
+
+    def panel():
+        labels, values = [], []
+        for (label, _, _), b in zip(MUGS, balls):
+            z = d.body(b).xpos[2] * 1e3
+            where = "above the rim" if z > mug.HEIGHT * 1e3 else "inside"
+            extra = (f"   hull: {hulls[label][0]} vertices, "
+                     f"{hulls[label][1]} faces" if label in hulls else
+                     "   20 boxes + 1 cylinder")
+            labels.append(label)
+            values.append(f"ball z = {z:5.1f} mm ({where}){extra}")
+        labels += ["", "rim / inner bottom"]
+        values += ["", f"{mug.HEIGHT * 1e3:.0f} mm / {mug.BOTTOM * 1e3:.0f} mm"
+                   " (ball radius 15 mm)"]
+        return "\n".join(labels), "\n".join(values)
+
+    per_frame = 4
+    frame_dt = per_frame * m.opt.timestep / speed
+    reset()
+    with mujoco.viewer.launch_passive(m, d, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 0.6, -35, 90
+        v.cam.lookat[:] = [0, 0, 0.05]
+        with v.lock():
+            v.opt.flags[mujoco.mjtVisFlag.mjVIS_CONVEXHULL] = True
+            v.opt.flags[mujoco.mjtVisFlag.mjVIS_TRANSPARENT] = True
+            v.opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTPOINT] = True
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                with v.lock():
+                    reset()
+            for _ in range(keys.ticks(per_frame)):
+                tick()
+            with v.lock():
+                v.user_scn.ngeom = 0
+                for label, x, _ in MUGS:
+                    viz.add_label(v.user_scn, [x - 0.04, -0.07, 0.0], label)
+            v.sync()
+            # Overlays OUTSIDE v.lock() (inside, the viewer freezes).
+            viz.show_overlays(v, [
+                (viz.FONT, viz.GRID.mjGRID_TOPLEFT, *panel()),
+                (viz.FONT, viz.GRID.mjGRID_BOTTOMLEFT,
+                 *viz.help_panel(keys, speed, reset_text="drop again",
+                                 extra=[("time", f"{d.time:.3f} s"),
+                                        ("H key", "convex hulls on or off")])),
+            ], [fig])
+            viz.pace(frame_start, frame_dt)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="files and terminal output only, no windows")
+    parser.add_argument("--speed", type=float, default=0.5,
+                        help="playback speed in the viewer (1 = real time)")
     args = parser.parse_args()
-    if not args.show:
+    show = not args.no_window
+    if not show:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     section_1_2d(plt)
     section_2_hull()
     section_3_ball()
-    if args.show:
+    if show:
+        print("\nOpening the viewer: close it to see the 2D plot.")
+        show_viewer(args.speed)
         plt.show()
 
 

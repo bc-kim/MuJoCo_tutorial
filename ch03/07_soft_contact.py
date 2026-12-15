@@ -14,8 +14,13 @@ checks them against the formulas, then checks:
   - the negative "direct" format solref = "-stiffness -damping",
   - the impedance curve d(r) of slide 16 (plot).
 
-Run:   python 07_soft_contact.py           (saves a plot to outputs/)
-       python 07_soft_contact.py --show    (also opens the plot window)
+The numbers are printed to the terminal; a plot window then shows the
+impedance curve d(r) and the reference acceleration a* = -b v - k r against
+depth, with MuJoCo's own values as dots on the formula lines (also saved to
+outputs/).
+
+Run:   python 07_soft_contact.py
+       python 07_soft_contact.py --no-window   (terminal output only)
 """
 
 import argparse
@@ -55,9 +60,12 @@ def first_contact_row(m, d, z, vz=-0.1):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output only, no plot window")
+    parser.add_argument("--show", action="store_true",
+                        help=argparse.SUPPRESS)   # old flag: windows are default
     args = parser.parse_args()
-    if not args.show:
+    if args.no_window:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -118,7 +126,7 @@ def main():
     # ----------------------------------------------------------------------
     # 4. Slide 16: the impedance curve
     # ----------------------------------------------------------------------
-    fig, ax = plt.subplots(figsize=(7, 4))
+    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(13, 4.3))
     depth = np.linspace(0, 2e-3, 400)
     for si, style in [((0.9, 0.95, 0.001, 0.5, 2), "-"),
                       ((0.95, 0.99, 0.001, 0.5, 2), "--"),
@@ -136,11 +144,33 @@ def main():
     ax.set(xlabel="penetration depth |r| [mm]", ylabel="impedance d",
            title="solimp: impedance d(r)")
     ax.legend(loc="lower right")
+
+    # Slide 14-15: the reference acceleration a* = -b v - k r for the box
+    # moving down at 0.1 m/s, for three time constants. Lines: the formulas
+    # with d(r); dots: efc_aref read from MuJoCo.
+    v = -0.1
+    for tc, color in [(0.01, "tab:red"), (0.02, "tab:blue"), (0.05, "tab:green")]:
+        m.geom_solref[:] = [tc, 1.0]
+        b = 2 / (dmax * tc)
+        k = impedance(-depth, m.geom_solimp[0]) / (dmax * tc) ** 2
+        ax2.plot(depth * 1e3, -b * v - k * (-depth), color=color,
+                 label=f"timeconst {tc * 1e3:g} ms: -b v - k r")
+        pts = [first_contact_row(m, d, 0.1 - dd, v) for dd in
+               np.linspace(0.05e-3, 1.9e-3, 12)]
+        ax2.plot([-p["r"] * 1e3 for p in pts], [p["aref"] for p in pts], ".",
+                 color="k")
+    ax2.plot([], [], "k.", label="efc_aref read from MuJoCo")
+    m.geom_solref[:] = [0.02, 1.0]
+    ax2.axvline(1.0, color="gray", lw=0.8)
+    ax2.set(xlabel="penetration depth |r| [mm]",
+            ylabel="reference acceleration a* [m/s^2]",
+            title=f"a* = -b v - k r  (v = {v} m/s, into the floor)")
+    ax2.legend(loc="upper left", fontsize=8)
     fig.tight_layout()
     png = OUT / "solimp_impedance.png"
     fig.savefig(png, dpi=120)
     print(f"\nSaved {png}")
-    if args.show:
+    if not args.no_window:
         plt.show()
 
 

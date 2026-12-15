@@ -8,9 +8,19 @@
 3. The Menagerie Panda gripper: one actuator on a fixed tendon "split"
    drives both fingers.
 
-Run:   python 04_tendons.py                 (saves a plot to outputs/)
-       python 04_tendons.py --show
+After the terminal output a MuJoCo viewer shows all three at once, on a
+12 s script: the finger tendon gets ctrl 0.2, then 0.4 (panel: pip, dip and
+ctrl/k); the weight is lifted 0.3 m at 1 s and 6 s (Enter lifts it again), the
+cable turns red while its length limit is active; the Panda gripper opens
+and closes, both fingers moved by one actuator on the tendon "split".
+Plots: cable length with the 0.9 m limit, finger angles, Panda fingers.
+Then the matplotlib plot opens. Space pauses, Right arrow steps 2 ms,
+Backspace restarts.
+
+Run:   python 04_tendons.py                 (viewer, then the plot)
+       python 04_tendons.py --no-window     (terminal + saved plot only)
        python -m mujoco.viewer --mjcf=tendons.xml
+macOS: mjpython 04_tendons.py
 """
 
 import argparse
@@ -20,6 +30,8 @@ import matplotlib
 import mujoco
 import numpy as np
 
+import live_view as lv
+
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
 OUT.mkdir(exist_ok=True)
@@ -27,8 +39,14 @@ OUT.mkdir(exist_ok=True)
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and saved plot only")
+    parser.add_argument("--speed", type=float, default=1.0,
+                        help="playback speed in the viewer (1 = real time)")
+    parser.add_argument("--show", action="store_true",
+                        help=argparse.SUPPRESS)   # old flag: windows are the default now
     args = parser.parse_args()
+    args.show = not args.no_window
     if not args.show:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -113,7 +131,136 @@ def main():
     fig.savefig(png, dpi=120)
     print(f"\nSaved {png}")
     if args.show:
+        print("\nOpening the viewer: close it to see the plot.")
+        show_viewer(args.speed)
         plt.show()
+
+
+# ==========================================================================
+# Viewer: finger, cable and the Panda gripper in one scene
+# ==========================================================================
+T_VIEW = 12.0
+LIFTS = (1.0, 6.0)               # times at which the weight is lifted 0.3 m
+KEY_LIFT = lv.KEY_ENTER
+
+
+def finger_ctrl(t):
+    return 0.0 if t < 1 or t >= 9 else (0.2 if t < 5 else 0.4)
+
+
+def show_viewer(speed):
+    from robot_descriptions import panda_mj_description
+
+    # One model: tendons.xml plus the Menagerie Panda (with its gripper)
+    # attached 1 m to the side. The Panda needs its implicitfast
+    # integrator (stiff position servos), so the whole scene uses it here.
+    spec = mujoco.MjSpec.from_file(str(HERE / "tendons.xml"))
+    panda = mujoco.MjSpec.from_file(panda_mj_description.MJCF_PATH)
+    spec.option.integrator = panda.option.integrator
+    home = panda.key("home")
+    q_home, ctrl_home = np.array(home.qpos), np.array(home.ctrl)
+    for key in list(panda.keys):
+        panda.delete(key)
+    spec.attach(panda, prefix="panda/", frame=spec.worldbody.add_frame(
+                    pos=[1.0, 0.3, 0], quat=[0.7071, 0, 0, -0.7071]))  # faces the camera
+    m = spec.compile()
+    d = mujoco.MjData(m)
+
+    cable, finger = m.tendon("cable").id, m.tendon("finger").id
+    split = m.tendon("panda/split").id
+    drop = m.joint("drop").qposadr[0]
+    pip, dip = m.joint("pip").qposadr[0], m.joint("dip").qposadr[0]
+    arm_q = m.joint("panda/joint1").qposadr[0]
+    f1 = m.joint("panda/finger_joint1").qposadr[0]
+    f2 = m.joint("panda/finger_joint2").qposadr[0]
+    a_finger = m.actuator("finger").id
+    a_arm = m.actuator("panda/actuator1").id
+    k_spring = m.jnt_stiffness[m.joint("pip").id]
+    st = {"lifts": list(LIFTS), "lift_now": False}
+
+    f_cab = lv.make_figure("cable length [m]", [0, T_VIEW], [0.5, 1.0],
+                           [("length", lv.COLORS[0]), ("limit 0.9", (0.7, 0.7, 0.7))],
+                           yformat="%.2f")
+    f_fin = lv.make_figure("finger [rad]; gold: ctrl / k", [0, T_VIEW], [0, 1],
+                           [("pip", lv.COLORS[1]), ("dip", lv.COLORS[2]),
+                            ("ctrl / k", lv.COLORS[3])])
+    f_pan = lv.make_figure("Panda fingers [mm]", [0, T_VIEW], [0, 45],
+                           [("finger 1", lv.COLORS[4]), ("finger 2", lv.COLORS[5])],
+                           yformat="%.0f")
+
+    def lift():
+        d.qpos[drop] = 0.3               # weight up 0.3 m: the cable goes slack
+        d.qvel[drop] = 0.0
+
+    def reset():
+        mujoco.mj_resetData(m, d)
+        d.qpos[arm_q:arm_q + 9] = q_home
+        mujoco.mj_forward(m, d)
+        st["lifts"] = list(LIFTS)
+        lv.clear(f_cab, f_fin, f_pan)
+        lv.set_line(f_cab, 1, [0, T_VIEW], [0.9, 0.9])
+
+    def taut():
+        """Is the cable's length limit an active constraint right now?"""
+        rows = (d.efc_type == mujoco.mjtConstraint.mjCNSTR_LIMIT_TENDON) & \
+               (d.efc_id == cable)
+        return bool(rows[:d.nefc].any())
+
+    def tick():
+        t = d.time
+        if (st["lifts"] and t >= st["lifts"][0]) or st["lift_now"]:
+            if st["lifts"] and t >= st["lifts"][0]:
+                st["lifts"].pop(0)
+            st["lift_now"] = False
+            lift()
+        d.ctrl[a_finger] = finger_ctrl(t)
+        d.ctrl[a_arm:a_arm + 8] = ctrl_home
+        d.ctrl[a_arm + 7] = 255 if (t % 4) < 2 else 0     # gripper open / closed
+        mujoco.mj_step(m, d)
+        m.tendon_rgba[cable] = (0.9, 0.1, 0.1, 1) if taut() else (0.1, 0.1, 0.1, 1)
+        if round(d.time / m.opt.timestep) % 5 == 0 and d.time <= T_VIEW:
+            t = d.time
+            lv.add_point(f_cab, 0, t, d.ten_length[cable])
+            lv.add_point(f_fin, 0, t, d.qpos[pip])
+            lv.add_point(f_fin, 1, t, d.qpos[dip])
+            lv.add_point(f_fin, 2, t, d.ctrl[a_finger] / k_spring)
+            lv.add_point(f_pan, 0, t, 1e3 * d.qpos[f1])
+            lv.add_point(f_pan, 1, t, 1e3 * d.qpos[f2])
+
+    def draw(scn):
+        lv.add_label(scn, [-0.55, 0, 0.5], "fixed tendon")
+        lv.add_label(scn, [0.25, 0, 0.5], "cable (spatial)")
+        lv.add_label(scn, [0.75, 0.3, 1.25], "Panda: tendon split")
+
+    def panel():
+        u = d.ctrl[a_finger]
+        tau_pip = d.qfrc_actuator[m.joint("pip").dofadr[0]]
+        tau_dip = d.qfrc_actuator[m.joint("dip").dofadr[0]]
+        labels = ["finger: ctrl, ctrl / k", "  pip, dip [rad]",
+                  "  tendon = pip + dip", "  torque on pip, dip",
+                  "cable length", "Panda ctrl, fingers", "time"]
+        values = [f"{u:.2f}, {u / k_spring:.3f} rad",
+                  f"{d.qpos[pip]:.3f}, {d.qpos[dip]:.3f}",
+                  f"{d.ten_length[finger]:.3f}",
+                  f"{tau_pip:.2f}, {tau_dip:.2f} N*m (coef 1: the same)",
+                  f"{d.ten_length[cable]:.4f} m  "
+                  + ("TAUT: limit active" if taut() else "slack"),
+                  f"{d.ctrl[a_arm + 7]:3.0f}, {1e3 * d.qpos[f1]:.1f} / "
+                  f"{1e3 * d.qpos[f2]:.1f} mm (split {d.ten_length[split]:.4f})",
+                  f"{d.time:.2f} s"]
+        return [(lv.GRID.mjGRID_TOPLEFT, "\n".join(labels), "\n".join(values))]
+
+    def camera(cam):
+        cam.distance, cam.elevation, cam.azimuth = 2.5, -8, 90
+        cam.lookat[:] = [0.6, 0, 0.95]
+
+    def lift_key():
+        st["lift_now"] = True
+
+    lv.run(m, d, tick=tick, reset=reset, sim_dt=m.opt.timestep, speed=speed,
+           draw=draw, panels=panel, plots=lambda: [f_pan, f_fin, f_cab],
+           camera=camera, keys=lv.Keys({KEY_LIFT: ("Enter: lift the weight", lift_key)}),
+           finished=lambda: d.time >= T_VIEW - 1e-9)
 
 
 if __name__ == "__main__":

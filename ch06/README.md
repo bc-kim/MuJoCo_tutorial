@@ -6,18 +6,26 @@ Example code for Lecture 6. Each script matches one or more slides.
 |---|---|---|
 | `arm.xml` | 10 | A self-written 7-joint arm with position servos and an end-effector site `ee` |
 | `reach_env.py` | 10, 11, 17, 18 | `ReachEnv`: the slide 10 Gymnasium env (17 observations), with domain randomization and action delay |
-| `01_gym_interface.py` | 8, 9 | The `reset`/`step` loop on Ant-v5 with a random policy; action/observation sizes of the built-in envs |
-| `02_ant_reward_terms.py` | 12, 13 | Ant's four reward terms from `info`; why episodes end; terminated vs truncated for the critic and in SB3 |
-| `03_reach_env_check.py` | 10, 11, 14, 19 | `check_env`, observation scales, random-policy baseline (why a success-only reward stays flat) |
-| `04_actor_critic.py` | 5, 6 | Actor and critic networks, sampled vs deterministic actions, advantages, the PPO probability ratio and clipping |
-| `05_randomization.py` | 15-18 | What a randomized reset changes, the "scale from nominal" bug, motor strength for position servos, the delay buffer, encoder noise |
-| `06_train_reach.py` | 19-21 | Train PPO on `ReachEnv` (fixed or `--randomize`), save model + curves |
-| `07_train_ant.py` | 19, 20 | The slide 19 code on Ant-v5, with curves and a video |
-| `08_evaluate.py` | 19, 20 | Load a saved policy, success rate, record a video (`--viewer` for the live viewer) |
-| `09_compare_dr.py` | 21 | Demo: fixed vs randomized policy on nominal, heavier, weaker, pushed and delayed arms |
-| `10_throughput.py` | 19, 22 | Steps per second: DummyVecEnv vs SubprocVecEnv, PPO on CPU vs GPU |
+| `viz.py` | - | Window helpers shared by the scripts (viewer keys, text panels, live plots, side-by-side worlds) |
+| `01_gym_interface.py` | 8, 9 | The `reset`/`step` loop on Ant-v5 with a random policy; action/observation sizes of the built-in envs. **Viewer:** Ant under random actions, a panel with what each `step()` returns (action, parts of the observation, reward, terminated, truncated), plots of reward and torso height with the healthy window. **Plot:** action/observation sizes of the built-in envs |
+| `02_ant_reward_terms.py` | 12, 13 | Ant's four reward terms from `info`; why episodes end; terminated vs truncated for the critic and in SB3. **Viewer:** live plot of the four terms and their sum per step, torso height against the healthy window, episode sums and why the episode ended (`Enter`: gentle / full random actions). **Plot:** the terms of the 10 episodes stacked, torso height per episode |
+| `03_reach_env_check.py` | 10, 11, 14, 19 | `check_env`, observation scales, random-policy baseline (why a success-only reward stays flat). **Viewer:** the ReachEnv with goal marker and hand-goal line, panel with the 17 observations, reward and flags, distance plot with the 1 cm line (`C`: random policy / a hand-written IK controller that reaches the goal). **Plot:** observation scales, closest approach of the random policy |
+| `04_actor_critic.py` | 5, 6 | Actor and critic networks, sampled vs deterministic actions, advantages, the PPO probability ratio and clipping. **Plot:** the actor's Gaussians new vs trained, the action spread, ratio vs advantage with the clip band, the critic's value along a trained episode vs the actual return |
+| `05_randomization.py` | 15-18 | What a randomized reset changes, the "scale from nominal" bug, motor strength for position servos, the delay buffer, encoder noise. **Viewer:** a nominal arm and four randomized arms side by side, same commands, panel with each arm's mass, kp, delay and push (red arrow), joint-2 plot. **Plot:** the compounding bug, gear vs kp, the delay buffer |
+| `06_train_reach.py` | 19-21 | Train PPO on `ReachEnv` (fixed or `--randomize`), save model + curves. Training is headless; **afterwards** the learning curves and the trained policy in the viewer (`--watch` reopens them for a saved run) |
+| `07_train_ant.py` | 19, 20 | The slide 19 code on Ant-v5, with curves and a video. **Afterwards:** curves, then the trained Ant in the viewer (return, distance walked, reward and x plots; `--watch` for a saved run) |
+| `08_evaluate.py` | 19, 20 | Load a saved policy, success rate, record a video. **Viewer:** the policy live on new goals with a success counter and distance plot (`D`: deterministic / sampled) |
+| `09_compare_dr.py` | 21 | Demo: fixed vs randomized policy on nominal, heavier, weaker, pushed and delayed arms. **Plot:** success-rate bars. **Viewer:** both policies side by side on the same goal, keys `1`-`5` pick the test condition, success counters per condition |
+| `10_throughput.py` | 19, 22 | Steps per second: DummyVecEnv vs SubprocVecEnv, PPO on CPU vs GPU. **Plot:** the numbers as bar charts (`--quick` for a fast rough run) |
 
 Outputs (models, logs, plots, videos, tables) go to `outputs/`.
+
+Every numbered script prints its results to the terminal first and then opens its windows.
+Add `--no-window` to any script to skip every window (it still saves its plots and videos).
+In the viewers: **Space** pauses / resumes, **Right arrow** does one step while paused,
+**Backspace** resets the episode; a key-help panel in the lower left lists the extra keys.
+The side UI panels are hidden; Tab and Shift+Tab show them. Training scripts never render
+while training.
 
 ## Setup
 
@@ -25,7 +33,7 @@ Tested with MuJoCo 4.1.0, Gymnasium 1.4.0, Stable-Baselines3 2.9.2, PyTorch 2.14
 on Windows 11. With [uv](https://docs.astral.sh/uv/), from the repository root:
 
 ```bash
-uv sync --extra rl
+uv sync --all-extras
 cd ch06
 uv run python 06_train_reach.py
 ```
@@ -39,7 +47,7 @@ pip install mujoco "gymnasium[mujoco]" stable-baselines3 tensorboard torch media
 ## Running
 
 ```bash
-python 01_gym_interface.py                 # --headless: no window
+python 01_gym_interface.py                 # add --no-window to any script: no windows
 python 02_ant_reward_terms.py
 python 03_reach_env_check.py
 python 04_actor_critic.py
@@ -47,16 +55,17 @@ python 05_randomization.py
 python 06_train_reach.py                   # fixed simulator, ~7 min  -> outputs/ppo_reach_fixed.zip
 python 06_train_reach.py --randomize       # randomized,       ~7 min  -> outputs/ppo_reach_dr.zip
 python 07_train_ant.py                     # Ant-v5, ~10 min; --timesteps 2_000_000 for the slide's run
+python 06_train_reach.py --watch --name fixed   # no training: curves + viewer of a saved run
 python 08_evaluate.py --model fixed        # success rate + outputs/eval_ppo_reach_fixed.mp4
 python 09_compare_dr.py                    # the slide 21 table -> outputs/compare_dr.md
-python 10_throughput.py
-tensorboard --logdir outputs/runs          # the curves of slide 20, live
+python 10_throughput.py                    # --quick: a rough run in seconds
+tensorboard --logdir outputs               # the curves of slide 20, live
 ```
 
 Every training script takes `--timesteps` for longer runs, e.g.
 `python 06_train_reach.py --randomize --name dr_10m --timesteps 10_000_000` (~20 min), then
 `python 09_compare_dr.py --fixed fixed_10m --dr dr_10m`.
-Each script saves its plots to `outputs/`; add `--show` to open them.
+Each script saves its plots to `outputs/` and also shows them, unless `--no-window`.
 On a Linux server without a display, set `MUJOCO_GL=egl` for the videos.
 
 ## What to look for

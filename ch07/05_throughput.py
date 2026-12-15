@@ -16,9 +16,15 @@ The first (compiling) call is timed separately, as slide 19 asks.
 Throughput = physics steps per second summed over all robots
 (sim_dt = 4 ms; Playground's policy runs every 5 physics steps).
 
+At the end a matplotlib window shows the log-log chart (steps/s against
+the number of environments, with the GPU/CPU crossover marked) and the
+speed-up over one CPU thread. Saved to outputs/throughput.png and .csv.
+The window opens only after all measurements, so it never disturbs them.
+
 Run:   python 05_throughput.py                 (about 2-3 minutes)
        python 05_throughput.py --no-mjx        (skip the slow MJX-on-CPU column)
-       python 05_throughput.py --show
+       python 05_throughput.py --max-envs 512  (quick check: sizes up to 512)
+       python 05_throughput.py --no-window     (terminal + saved files only)
 """
 
 import argparse
@@ -166,9 +172,15 @@ def main():
     parser.add_argument("--no-mjx", action="store_true")
     parser.add_argument("--mjx-max", type=int, default=4096,
                         help="largest MJX batch (JAX on CPU is slow)")
-    parser.add_argument("--show", action="store_true")
+    parser.add_argument("--max-envs", type=int, default=SIZES[-1],
+                        help="largest number of environments to measure")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and saved files only")
+    parser.add_argument("--show", action="store_true",
+                        help="(default now; kept for old command lines)")
     args = parser.parse_args()
-    if not args.show:
+    sizes = [n for n in SIZES if n <= args.max_envs]
+    if args.no_window:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     import warp as wp
@@ -195,7 +207,7 @@ def main():
     first = {"Warp GPU": {}, mjx_label: {}}
     hdr = f"{'envs':>6} | " + " | ".join(f"{c:>20}" for c in cols)
     print(hdr + "\n" + "-" * len(hdr))
-    for n in SIZES:
+    for n in sizes:
         results[cols[0]][n] = bench_cpu(m, n, 1, 100_000, rng)
         results[cols[1]][n] = bench_cpu(m, n, ncpu, 1_000_000, rng)
         if wp.is_cuda_available():
@@ -222,7 +234,7 @@ def main():
 
     # Where does the GPU overtake the multi-threaded CPU?
     if results["Warp GPU"]:
-        cross = [n for n in SIZES if results["Warp GPU"][n] >
+        cross = [n for n in sizes if results["Warp GPU"][n] >
                  results[cols[1]][n]]
         print(f"\nWarp GPU beats {ncpu}-thread CPU from "
               f"{cross[0] if cross else 'never'} environments on.")
@@ -234,25 +246,47 @@ def main():
     with open(OUT / "throughput.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["envs"] + cols)
-        for n in SIZES:
+        for n in sizes:
             w.writerow([n] + [f"{results[c].get(n, float('nan')):.0f}"
                               for c in cols])
 
-    fig, ax = plt.subplots(figsize=(7, 4.5))
+    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(13, 4.8))
+    base = results[cols[0]]
     for c, style in zip(cols, ["o-", "s-", "^-", "d--"]):
         if results[c]:
             ns = sorted(results[c])
             ax.loglog(ns, [results[c][n] for n in ns], style, label=c)
+            ax2.loglog(ns, [results[c][n] / base[n] for n in ns], style,
+                       label=c)
     ax.set(xlabel="parallel environments", ylabel="total steps per second",
            title=f"Go1 throughput (GPU: {gpu})")
-    ax.set_xticks(SIZES, [f"{n:,}" for n in SIZES])
-    ax.grid(True, which="both", alpha=0.3)
+    if results["Warp GPU"] and cross:
+        n0 = cross[0]
+        ax.axvline(n0, color="gray", lw=1, ls=":")
+        ax.annotate(f"GPU overtakes {ncpu} CPU threads\nat {n0:,} envs",
+                    (n0, results["Warp GPU"][n0]), xytext=(15, -75),
+                    textcoords="offset points", fontsize=9,
+                    arrowprops=dict(arrowstyle="->", color="gray"))
+        nb = max(results["Warp GPU"], key=results["Warp GPU"].get)
+        ax.annotate(f"peak {best / 1e6:.1f} M steps/s\n= "
+                    f"{best * m.opt.timestep / 3600:,.0f} h robot time / s",
+                    (nb, best), xytext=(-260, -12),
+                    textcoords="offset points", fontsize=9,
+                    arrowprops=dict(arrowstyle="->", color="gray"))
+    ax2.axhline(1, color="gray", lw=1)
+    ax2.set(xlabel="parallel environments",
+            ylabel="speed-up over CPU, 1 thread",
+            title="Below 1: slower than one CPU core")
+    for a in (ax, ax2):
+        a.set_xticks(sizes, [f"{n:,}" for n in sizes])
+        a.tick_params(axis="x", labelrotation=30)
+        a.grid(True, which="both", alpha=0.3)
     ax.legend()
     fig.tight_layout()
     png = OUT / "throughput.png"
     fig.savefig(png, dpi=120)
     print(f"\nSaved {png} and {OUT / 'throughput.csv'}")
-    if args.show:
+    if not args.no_window:
         plt.show()
 
 

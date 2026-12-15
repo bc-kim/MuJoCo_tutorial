@@ -20,9 +20,19 @@ the Menagerie Go1 scene.xml, which works but is about 1,000x slower in MJX
 (slides 7 and 10). It works here too: with CPU-only JAX, Warp runs its CPU
 kernels; with GPU JAX on Linux it runs CUDA kernels.
 
+After the terminal output a MuJoCo viewer shows the batch live: the same
+jit(vmap(mjx.step)) advances all robots, and each frame the qpos of the first
+9 robots is copied back into CPU mjData objects and drawn side by side.
+A gold ghost on robot 0 is CPU MuJoCo (float64) from the same start: it stays
+on top of robot 0 while float32 and float64 agree. For the viewer the start
+states get more noise (0.15 rad, dropped from up to 15 cm) so that the
+robots differ visibly. Space pauses, Right arrow steps once, Backspace
+restarts the batch.
+
 Run:   python 02_mjx_batch_step.py
        python 02_mjx_batch_step.py --impl warp
        python 02_mjx_batch_step.py --batch 4096          (Linux GPU)
+       python 02_mjx_batch_step.py --no-window           (terminal only)
 """
 
 import argparse
@@ -33,6 +43,7 @@ import mujoco
 import numpy as np
 from mujoco import mjx
 
+import vis
 from go1 import load_go1_full, load_go1_mjx
 
 
@@ -45,6 +56,8 @@ def main():
                         help="MJX back end: pure JAX or MuJoCo Warp")
     parser.add_argument("--full", action="store_true",
                         help="use the full Menagerie Go1 (slow in MJX)")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output only, no viewer")
     args = parser.parse_args()
 
     print(f"JAX devices: {jax.devices()}")
@@ -139,6 +152,118 @@ def main():
           f"CPU {d_cpu.qpos[2]:.5f} m")
     print("Small differences come from float32 vs float64 and solver details;"
           "\nthey grow in chaotic motion. CPU MuJoCo is the reference.")
+
+    if not args.no_window:
+        print("\nOpening the viewer: the batch, live (close it to exit).")
+        show_viewer(m, mx, dx, step, keys, args)
+
+
+# ==========================================================================
+# Viewer: several members of the batch side by side
+# ==========================================================================
+N_SHOW = 9                     # robots drawn (copied to the host each frame)
+SPACING = 0.9                  # [m] between drawn robots
+
+
+def show_viewer(m, mx, dx, step, keys, args):
+    import mujoco.viewer
+
+    n_show = min(N_SHOW, args.batch)
+    offsets = vis.grid_offsets(n_show, SPACING)
+    centre = np.mean(offsets, axis=0)
+
+    def start_qpos():
+        """Batch start states with visible differences (viewer only)."""
+        def one(k):
+            k1, k2 = jax.random.split(k)
+            noise = 0.15 * jax.random.normal(k1, dx.qpos.shape)
+            noise = noise.at[:7].set(0.0)                  # joints only
+            drop = jax.random.uniform(k2, (), minval=0.0, maxval=0.15)
+            return dx.qpos.at[2].add(drop) + noise
+        return jax.vmap(one)(keys)
+
+    def reset():
+        q0 = start_qpos()
+        b = jax.vmap(lambda q: dx.replace(qpos=q))(q0)
+        cpu = mujoco.MjData(m)                         # float64 reference
+        mujoco.mj_resetDataKeyframe(m, cpu, m.key("home").id)
+        cpu.ctrl[:] = cpu.qpos[7:]
+        cpu.qpos[:] = np.asarray(q0[0])
+        mujoco.mj_forward(m, cpu)
+        return b, cpu
+
+    datas = [mujoco.MjData(m) for _ in range(n_show)]
+    batch, cpu = reset()
+    keys_ = vis.Keys()
+    colors = vis.PALETTE[:4]
+    fig = vis.make_figure("torso height [m]", yrange=[0.0, 0.5], lines=[
+        (f"MJX robot {k}", colors[k]) for k in range(min(4, n_show))] +
+        [("CPU float64 (robot 0)", (1.0, 0.8, 0.2))])
+    n_steps, t_step, diff = 0, 0.0, 0.0
+    steps_per_frame = 4                   # 4 x 4 ms = 16 ms per frame
+
+    with mujoco.viewer.launch_passive(m, datas[0], key_callback=keys_,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 4.6, -35, 120
+        v.cam.lookat[:] = centre + [0, 0, 0.2]
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys_.take_reset():
+                batch, cpu = reset()
+                n_steps, t_step = 0, 0.0
+                vis.clear(fig)
+            n = keys_.n_steps(steps_per_frame)
+            if n:
+                t0 = time.perf_counter()
+                for _ in range(n):
+                    batch = step(mx, batch)          # the whole batch
+                jax.block_until_ready(batch)
+                t_step += time.perf_counter() - t0
+                for _ in range(n):
+                    mujoco.mj_step(m, cpu)
+                n_steps += n
+            # ONE host copy per frame, only of the robots we draw (slide 18)
+            q = np.asarray(batch.qpos[:n_show])
+            z_all = np.asarray(batch.qpos[:, 2])
+            diff = np.abs(q[0] - cpu.qpos).max()
+            t = n_steps * m.opt.timestep
+            if n:
+                for k in range(min(4, n_show)):
+                    vis.add_point(fig, k, t, q[k, 2])
+                vis.add_point(fig, 4, t, cpu.qpos[2])
+                vis.scroll_x(fig, t, 4.0)
+
+            with v.lock():
+                for k, dk in enumerate(datas):
+                    dk.qpos[:] = q[k]
+                    mujoco.mj_forward(m, dk)
+                v.user_scn.ngeom = 0
+                for k in range(1, n_show):
+                    vis.add_world(v.user_scn, m, datas[k], v.opt, v.perturb,
+                                  offsets[k])
+                vis.add_world(v.user_scn, m, cpu, v.opt, v.perturb,
+                              offsets[0], rgba=(1.0, 0.8, 0.2, 0.35))
+                for k in range(n_show):
+                    vis.add_label(v.user_scn, offsets[k] + q[k, :3] * [1, 1, 0]
+                                  + [0, 0, 0.42], f"robot {k}")
+            v.sync()
+
+            sps = n_steps * args.batch / t_step if t_step > 0 else 0.0
+            vis.overlay(v, [
+                (vis.GRID.mjGRID_TOPLEFT,
+                 "jit(vmap(mjx.step))\nbatch\nshown\nsteps\nsimulated\n"
+                 "throughput\ntorso z, all robots\nrobot 0 vs CPU",
+                 f"impl = {args.impl}, JAX on {jax.devices()[0].platform}\n"
+                 f"{args.batch} robots, one call steps them all\n"
+                 f"robots 0-{n_show - 1} (qpos copied to the host)\n"
+                 f"{n_steps}\n{t:.2f} s\n{sps:,.0f} robot-steps/s\n"
+                 f"min {np.nanmin(z_all):.3f} / mean {np.nanmean(z_all):.3f}"
+                 f" / max {np.nanmax(z_all):.3f} m\n"
+                 f"max |qpos diff| {diff:.1e} (gold ghost)"),
+                (vis.GRID.mjGRID_BOTTOMLEFT, *vis.help_panel(keys_)),
+            ], [fig])
+            vis.pace(frame_start, steps_per_frame * m.opt.timestep)
 
 
 if __name__ == "__main__":

@@ -12,8 +12,19 @@ One horizontal link (no gravity torque) on a hinge, driven by a motor, shows
 each one. The most important experiment is the first: the same high-gain PD
 loop, run with and without armature.
 
-Run:   python 02_motor_realism.py           (saves a plot to outputs/)
-       python 02_motor_realism.py --show
+After the terminal output a MuJoCo viewer shows all five experiments side by
+side, in slow motion (seen from above, the link turns about a vertical axis):
+  red     PD step, armature 0.1          blue    PD step, armature forgotten
+  green   PD step, forcerange 20 N*m     gold    damping: spin-down
+  purple  frictionloss: torque ramp      gold ghosts: the PD target q = 1 rad
+Live plots: the step responses, the spin-down against 10 exp(-b t / I), and
+q against the applied torque for the friction ramp. Then the matplotlib
+plot opens. Space pauses, Right arrow steps 2 ms, Backspace restarts.
+
+Run:   python 02_motor_realism.py               (viewer, then the plot)
+       python 02_motor_realism.py --speed 0.05  (slower; default 0.2x)
+       python 02_motor_realism.py --no-window   (terminal + saved plot only)
+macOS: mjpython 02_motor_realism.py
 """
 
 import argparse
@@ -22,6 +33,8 @@ from pathlib import Path
 import matplotlib
 import mujoco
 import numpy as np
+
+import live_view as lv
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -33,6 +46,7 @@ XML = """
 <mujoco>
   <option timestep="0.002"/>
   <worldbody>
+    {scene}
     <body name="link">
       <joint name="j" type="hinge" axis="0 0 1"
              armature="{armature}" damping="{damping}" frictionloss="{frictionloss}"/>
@@ -46,11 +60,17 @@ XML = """
 """
 
 
-def make(armature=0.0, damping=0.0, frictionloss=0.0, forcerange=None):
+# For the viewer only: a light and a floor well below the link (no contact).
+SCENE = """<light pos="2.4 -1 3" dir="0 0.3 -1" directional="true"/>
+    <geom type="plane" size="3.5 1.5 0.1" pos="2.6 0 -0.3" rgba="0.85 0.85 0.85 1"
+          contype="0" conaffinity="0"/>"""
+
+
+def make(armature=0.0, damping=0.0, frictionloss=0.0, forcerange=None, scene=""):
     fr = f'forcerange="{-forcerange} {forcerange}"' if forcerange else ""
     m = mujoco.MjModel.from_xml_string(XML.format(
         armature=armature, damping=damping, frictionloss=frictionloss,
-        forcerange=fr))
+        forcerange=fr, scene=scene))
     return m, mujoco.MjData(m)
 
 
@@ -72,8 +92,14 @@ def pd_step_response(m, d, kp, kd, q_target=1.0, t_end=1.0):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and saved plot only")
+    parser.add_argument("--speed", type=float, default=0.2,
+                        help="playback speed in the viewer (1 = real time)")
+    parser.add_argument("--show", action="store_true",
+                        help=argparse.SUPPRESS)   # old flag: windows are the default now
     args = parser.parse_args()
+    args.show = not args.no_window
     if not args.show:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -185,7 +211,126 @@ def main():
     fig.savefig(png, dpi=120)
     print(f"\nSaved {png}")
     if args.show:
+        print("\nOpening the viewer: close it to see the plot.")
+        show_viewer(args.speed, armature)
         plt.show()
+
+
+# ==========================================================================
+# Viewer: the five experiments side by side, on one clock
+# ==========================================================================
+T_VIEW = 2.0                     # simulated seconds per run
+KP, KD = 2000.0, 90.0
+
+
+def show_viewer(speed, armature):
+    # name, model arguments, colour. Each world has its own mjModel (the
+    # attributes are compiled into it) and its own mjData; same geometry.
+    specs = [  # panel name, label in the scene, model arguments, experiment
+        ("PD, armature 0.1", "armature", dict(armature=armature), "pd"),
+        ("PD, no armature", "no armature", dict(armature=0.0), "pd"),
+        ("PD, forcerange 20", "forcerange", dict(armature=armature, forcerange=20), "pd"),
+        ("damping 0.5", "damping", dict(armature=armature, damping=0.5), "spin"),
+        ("frictionloss 2", "frictionloss", dict(armature=armature, frictionloss=2.0), "ramp"),
+    ]
+    worlds = []
+    for k, (name, short, kw, kind) in enumerate(specs):
+        m, d = make(scene=SCENE if k == 0 else "", **kw)
+        link = m.ngeom - 1                     # the link's geom: the last one
+        m.geom_size[link, 0] = 0.025           # thicker link: display only
+        m.geom_rgba[link, :3] = lv.COLORS[k]
+        worlds.append(dict(name=name, short=short, m=m, d=d, kind=kind,
+                           rgb=lv.COLORS[k], x=np.array([1.3 * k, 0.0, 0.0]),
+                           diverged=None))
+    I = 0.5 ** 2 / 3 + armature
+
+    f_pd = lv.make_figure("PD step q [rad], colours as links", [0, 1], [-1, 2.5],
+                          [(w["name"], w["rgb"]) for w in worlds[:3]])
+    f_spin = lv.make_figure("damping: qdot [rad/s]", [0, T_VIEW], [0, 10],
+                            [("simulated", lv.COLORS[3]),
+                             ("10 exp(-b t / I)", (0.7, 0.7, 0.7))])
+    f_fric = lv.make_figure("frictionloss: q [rad] vs torque", [0, 4], [0, 2],
+                            [("q", lv.COLORS[4])], xlabel="motor torque [N*m]")
+    ts = np.linspace(0, T_VIEW, 200)
+    clock = {"t": 0.0}
+
+    def reset():
+        for w in worlds:
+            mujoco.mj_resetData(w["m"], w["d"])
+            if w["kind"] == "spin":
+                w["d"].qvel[0] = 10.0
+            mujoco.mj_forward(w["m"], w["d"])
+            w["diverged"] = None
+        lv.clear(f_pd, f_spin, f_fric)
+        lv.set_line(f_spin, 1, ts, 10 * np.exp(-0.5 * ts / I))
+        clock["t"] = 0.0
+
+    def tick():
+        clock["t"] += 0.002
+        for w in worlds:
+            m, d = w["m"], w["d"]
+            if w["diverged"] is not None:
+                continue                            # frozen where it blew up
+            if w["kind"] == "pd":
+                d.ctrl[0] = KP * (1.0 - d.qpos[0]) - KD * d.qvel[0]
+            elif w["kind"] == "ramp":
+                d.ctrl[0] = 2.0 * d.time            # 0 -> 4 N*m over 2 s
+            q_prev = d.qpos.copy()
+            mujoco.mj_step(m, d)
+            if d.warning[mujoco.mjtWarning.mjWARN_BADQACC].number > 0:
+                # MuJoCo reset this mjData after the bad step: put back the
+                # last good angle so the frozen link shows where it was.
+                w["diverged"] = clock["t"]
+                d.qpos[:] = q_prev
+                mujoco.mj_forward(m, d)
+        k = int(round(clock["t"] / 0.002))
+        t = clock["t"]
+        if k % 2 == 0:
+            for i, w in enumerate(worlds[:3]):
+                if w["diverged"] is None and t <= 1.0:
+                    lv.add_point(f_pd, i, t, np.clip(w["d"].qpos[0], -1, 2.5))
+            lv.add_point(f_spin, 0, t, worlds[3]["d"].qvel[0])
+            wr = worlds[4]["d"]
+            lv.add_point(f_fric, 0, wr.ctrl[0], min(wr.qpos[0], 2.0))
+
+    def draw(scn):
+        gold = (1.0, 0.8, 0.2, 0.35)
+        for k, w in enumerate(worlds):
+            if k > 0:
+                lv.add_world(scn, w["m"], w["d"], mujoco.MjvOption(),
+                             mujoco.MjvPerturb(), offset=w["x"],
+                             rgba=(1, 0, 0) if w["diverged"] else None)
+            lv.add_sphere(scn, w["x"], 0.04, (0.3, 0.3, 0.3, 1))    # the hub
+            if w["kind"] == "pd":                   # target q = 1 rad
+                tip = w["x"] + 0.5 * np.array([np.cos(1.0), np.sin(1.0), 0])
+                lv.add_segment(scn, w["x"], tip, gold, 0.03)
+            label = "DIVERGED" if w["diverged"] else w["short"]
+            lv.add_label(scn, w["x"] + [-0.25, -0.7, 0], label)
+
+    def panel():
+        labels, values = [f"t = {clock['t']:.3f} s"], ["q [rad]   qdot [rad/s]   torque [N*m]"]
+        for w in worlds:
+            d = w["d"]
+            labels.append(w["name"])
+            if w["diverged"]:
+                values.append(f"DIVERGED at t = {w['diverged'] * 1e3:.0f} ms (frozen)")
+            else:
+                values.append(f"{d.qpos[0]:+7.3f}   {d.qvel[0]:+8.2f}   "
+                              f"{d.actuator_force[0]:+9.1f}")
+        labels += ["Kd h / I", "armature"]
+        values += [f"{KD * 0.002 / I:.2f} with, {KD * 0.002 / (0.5 ** 2 / 3):.2f} "
+                   "without armature (> ~2: unstable)",
+                   f"J_rotor N^2 = 1e-5 * 100^2 = {armature:g} kg m^2"]
+        return [(lv.GRID.mjGRID_TOPLEFT, "\n".join(labels), "\n".join(values))]
+
+    def camera(cam):
+        cam.distance, cam.elevation, cam.azimuth = 6.5, -55, 90
+        cam.lookat[:] = [3.6, 0.4, 0.0]     # worlds left of the plots
+
+    w0 = worlds[0]
+    lv.run(w0["m"], w0["d"], tick=tick, reset=reset, sim_dt=0.002, speed=speed,
+           draw=draw, panels=panel, plots=lambda: [f_fric, f_spin, f_pd],
+           camera=camera, finished=lambda: clock["t"] >= T_VIEW - 1e-9)
 
 
 if __name__ == "__main__":

@@ -9,9 +9,19 @@ unit mistake in a CAD export) shows how an inertia box gives the error away.
 
 The slide's "robot.xml" is the Menagerie Franka Panda here.
 
+The viewer opens the Panda with the same options switched on, and next to
+it the good and the broken two-link arm, both started with the same joint
+velocities. The broken arm's huge inertia box sweeps around, and its link2
+keeps spinning far longer: joint damping slows a 100x inertia 100x more
+slowly. A panel lists the inertia box of every Panda link; a plot shows
+j2's speed for the good and the broken arm. Space pauses, Right arrow steps once while paused,
+Backspace restarts. Viewer keys still work: I = inertia boxes, J = joints,
+E = frames (cycles), 0-5 = geom groups.
+
 Run:   python 08_check_model.py              (then opens the viewer with the
                                               same options switched on)
-       python 08_check_model.py --headless   (no window)
+       python 08_check_model.py --no-window  (no window)
+macOS: mjpython 08_check_model.py
 """
 
 import argparse
@@ -20,9 +30,10 @@ from pathlib import Path
 
 import mediapy
 import mujoco
-import mujoco.viewer
 import numpy as np
 from robot_descriptions import panda_mj_description
+
+import viz
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -147,23 +158,109 @@ def run(headless: bool, duration: float = 3.0):
         return
     print("\nViewer: the Rendering panel (left) and keys toggle these; "
           "geom groups with 0-5.")
-    with mujoco.viewer.launch_passive(scene, d) as v:
+    show_viewer(d)
+
+
+# --------------------------------------------------------------------------
+# Viewer: Panda with the check options, plus the good and the broken arm
+# --------------------------------------------------------------------------
+ARMS_Y = -2.4            # the two-link arms stand beside the Panda
+SPIN = [2.0, 4.0]        # initial joint velocities of both arms [rad/s]
+PLOT_T = 3.0
+
+
+def show_viewer(d):
+    import mujoco.viewer
+
+    arms = [dict(name="good", m=good, x=0.0),
+            dict(name="link2 inertia x100", m=bad, x=0.9)]
+    for a in arms:
+        a["d"] = mujoco.MjData(a["m"])
+    keys = viz.Keys()
+    fig = viz.make_figure("two-link arm: j2 speed [rad/s]", [0, PLOT_T],
+                          [0, 4], [("good", (0.3, 0.8, 0.3)),
+                                   ("inertia x100", (0.95, 0.3, 0.3))],
+                          grid=(4, 5), yformat="%.0f")
+
+    def reset():
+        mujoco.mj_resetDataKeyframe(scene, d, 0)
+        mujoco.mj_forward(scene, d)
+        for a in arms:
+            mujoco.mj_resetData(a["m"], a["d"])
+            a["d"].qvel[:] = SPIN
+            mujoco.mj_forward(a["m"], a["d"])
+        viz.clear(fig)
+
+    def tick():
+        mujoco.mj_step(scene, d)
+        for a in arms:
+            mujoco.mj_step(a["m"], a["d"])
+        if d.time <= PLOT_T and round(d.time / scene.opt.timestep) % 5 == 0:
+            for i, a in enumerate(arms):
+                viz.add_point(fig, i, d.time, abs(a["d"].qvel[1]))
+
+    labels = ["inertia box per link [m]", ""]
+    values = ["(the uniform box with the same mass and inertia)", ""]
+    for b in range(1, 9):
+        size = inertia_box(scene, scene.body(m.body(b).name).id)
+        labels.append(f"{m.body(b).name}  {m.body_mass[b]:.2f} kg")
+        values.append(np.array2string(size, precision=3, floatmode="fixed")
+                      + ("   <- 1.3 m for a 0.3 m link?"
+                         if size.max() > 1.0 else ""))
+    labels += ["", "two-link link2: good", "two-link link2: broken"]
+    values += ["", np.array2string(inertia_box(good, 2), precision=3),
+               np.array2string(inertia_box(bad, 2), precision=3)
+               + "   <- far larger than the link"]
+    box_panel = ("\n".join(labels), "\n".join(values))
+
+    def decorate(scn):
+        for a in arms:
+            viz.add_world(scn, a["m"], a["d"], v.opt, v.perturb,
+                          offset=[a["x"], ARMS_Y, 0],
+                          cat=mujoco.mjtCatBit.mjCAT_DYNAMIC
+                          | mujoco.mjtCatBit.mjCAT_DECOR)
+            viz.add_label(scn, [a["x"], ARMS_Y - 0.35, 0.02], a["name"])
+
+    per_frame = 8
+    frame_dt = per_frame * scene.opt.timestep
+    reset()
+    with mujoco.viewer.launch_passive(scene, d, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
         with v.lock():
             o = check_options(frames=False)
             v.opt.geomgroup[:] = o.geomgroup
             v.opt.flags[:] = o.flags
             v.opt.frame = o.frame
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 4.5, -20, 180
+        v.cam.lookat[:] = [0.0, ARMS_Y / 2, 0.4]
         while v.is_running():
-            step_start = time.perf_counter()
-            mujoco.mj_step(scene, d)
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                with v.lock():
+                    reset()
+            for _ in range(keys.ticks(per_frame)):
+                tick()
+            with v.lock():
+                v.user_scn.ngeom = 0
+                decorate(v.user_scn)
             v.sync()
-            remaining = scene.opt.timestep - (time.perf_counter() - step_start)
-            if remaining > 0:
-                time.sleep(remaining)
+            # Overlays OUTSIDE v.lock() (inside, the viewer freezes).
+            viz.show_overlays(v, [
+                (viz.FONT, viz.GRID.mjGRID_TOPLEFT, *box_panel),
+                (viz.FONT, viz.GRID.mjGRID_BOTTOMLEFT,
+                 *viz.help_panel(keys, reset_text="start again",
+                                 extra=[("I / J / E", "inertia, joints, "
+                                         "frames on or off"),
+                                        ("0 - 5", "geom groups (3 = "
+                                         "collision)")])),
+            ], [fig])
+            viz.pace(frame_start, frame_dt)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--headless", action="store_true",
+    parser.add_argument("--no-window", "--headless", action="store_true",
+                        dest="no_window",
                         help="simulate 3 s without opening a window")
-    run(parser.parse_args().headless)
+    run(parser.parse_args().no_window)

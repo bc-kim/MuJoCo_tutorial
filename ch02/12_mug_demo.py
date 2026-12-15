@@ -12,11 +12,20 @@ What to watch (slide 23): where the ball ends up, whether the mug is lifted
 by its handle, the number of contacts and collision geoms, and the
 simulation time per step. Then the threshold is varied (speaker notes).
 
+The script prints the comparison table and saves outputs/mug_demo.png,
+then opens the viewer: A on the left, B on the right, in one scene. Panels
+show, live for each mug, the ball height, the lift of the mug and the
+contacts, next to the time per step measured without the viewer; plots
+show the lift and the number of contacts. The run stops at the end.
+Space pauses, Right arrow steps once while paused, Backspace replays.
+
 Run:   python 12_mug_demo.py                 (viewer: A on the left, B right)
-       python 12_mug_demo.py --headless      (same run, no window)
+       python 12_mug_demo.py --speed 0.5     (slow motion)
+       python 12_mug_demo.py --no-window     (same run, no window)
        python 12_mug_demo.py --threshold 0.1 (another cached CoACD result)
 In the viewer: Rendering > Contact Point / Contact Force; press 3 to show
 the collision pieces of Model B (group 3), 2 to hide the visual meshes.
+macOS: mjpython 12_mug_demo.py
 """
 
 import argparse
@@ -25,10 +34,10 @@ from pathlib import Path
 
 import mediapy
 import mujoco
-import mujoco.viewer
 import numpy as np
 
 import mug
+import viz
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -128,71 +137,178 @@ def headless_report(threshold):
           f"{b['lift'] * 1e3:.0f} mm (the rod rises 120 mm).")
     print(f"Cost: B takes {b['us_step'] / a['us_step']:.1f}x the time per step "
           f"of A (timings are noisy: other jobs share this machine).")
+    table = (a, b)
 
     print("\n=== Vary the threshold (cached CoACD results) ===")
     print(header)
     for folder in sorted(OUT.glob("mug_coacd_*/info.json")):
         t = float(folder.parent.name.split("_")[-1])
         print_row(f"CoACD {t}", run_one(t))
+    return table
 
 
-def viewer(threshold, headless):
-    """Both models side by side in one scene: A at x = -0.15, B at +0.15."""
+def snapshots(threshold):
+    """Both models side by side in one scene: A at x = -0.15, B at +0.15.
+    Two pictures for the slides: the ball at 0.5 s, the lift at the end."""
     spec = build(None, x0=-0.15, prefix="A_")
     build(threshold, x0=0.15, prefix="B_", spec=spec)
     m = spec.compile()
     d = mujoco.MjData(m)
     props = [("A_", -0.15), ("B_", 0.15)]
-    if headless:
-        # Two snapshots for the slides: the ball at 0.5 s, the lift at the end
-        cam = mujoco.MjvCamera()
-        cam.lookat[:] = [0, 0, 0.07]
-        cam.distance, cam.azimuth, cam.elevation = 0.75, 110, -30
-        opt = mujoco.MjvOption()
-        opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTPOINT] = True
-        opt.geomgroup[3] = 1                     # show B's collision pieces
-        frames = []
-        with mujoco.Renderer(m, 480, 640) as r:
-            for t_snap in [0.5, T_END]:
-                while d.time < t_snap:
-                    drive(m, d, props)
-                    mujoco.mj_step(m, d)
-                r.update_scene(d, cam, scene_option=opt)
-                frames.append(r.render())
-        png = OUT / "mug_demo.png"
-        mediapy.write_image(png, np.concatenate(frames, axis=1))
-        print(f"Saved {png} (left: t = 0.5 s, right: t = {T_END} s; "
-              f"A left, B right in each)")
-        za = d.subtree_com[m.body("A_mug").id][2]
-        zb = d.subtree_com[m.body("B_mug").id][2]
-        print(f"\nSide-by-side scene, {T_END} s without a window: centre of "
-              f"mass of mug A at {za * 1e3:.0f} mm, mug B at {zb * 1e3:.0f} mm")
-        return
-    with mujoco.viewer.launch_passive(m, d) as v:
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = [0, 0, 0.07]
+    cam.distance, cam.azimuth, cam.elevation = 0.75, 110, -30
+    opt = mujoco.MjvOption()
+    opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTPOINT] = True
+    opt.geomgroup[3] = 1                     # show B's collision pieces
+    frames = []
+    with mujoco.Renderer(m, 480, 640) as r:
+        for t_snap in [0.5, T_END]:
+            while d.time < t_snap:
+                drive(m, d, props)
+                mujoco.mj_step(m, d)
+            r.update_scene(d, cam, scene_option=opt)
+            frames.append(r.render())
+    png = OUT / "mug_demo.png"
+    mediapy.write_image(png, np.concatenate(frames, axis=1))
+    print(f"Saved {png} (left: t = 0.5 s, right: t = {T_END} s; "
+          f"A left, B right in each)")
+    za = d.subtree_com[m.body("A_mug").id][2]
+    zb = d.subtree_com[m.body("B_mug").id][2]
+    print(f"\nSide-by-side scene, {T_END} s without a window: centre of "
+          f"mass of mug A at {za * 1e3:.0f} mm, mug B at {zb * 1e3:.0f} mm")
+
+
+# ==========================================================================
+# Viewer: A and B side by side, with live numbers and plots
+# ==========================================================================
+T_SHOW = T_END + 1.5
+
+
+def show_viewer(threshold, table, speed):
+    import mujoco.viewer
+
+    spec = build(None, x0=-0.15, prefix="A_")
+    build(threshold, x0=0.15, prefix="B_", spec=spec)
+    m = spec.compile()
+    d = mujoco.MjData(m)
+    props = [("A_", -0.15), ("B_", 0.15)]
+    mugs = [m.body("A_mug").id, m.body("B_mug").id]
+    n_col = [int(np.sum((m.geom_bodyid == b) & (m.geom_contype != 0)))
+             for b in mugs]
+    keys = viz.Keys()
+    cols = [(0.9, 0.55, 0.2), (0.3, 0.6, 0.95)]
+    fig_lift = viz.make_figure("mug lift [mm]", [0, T_SHOW], [0, 100],
+                               [("A: single hull", cols[0]),
+                                (f"B: CoACD {threshold:g}", cols[1])],
+                               grid=(4, 5), xformat="%.0f", yformat="%.0f")
+    fig_con = viz.make_figure("contacts on the mug", [0, T_SHOW], [0, 25],
+                              [("A", cols[0]), ("B", cols[1])],
+                              grid=(4, 6), xformat="%.0f", yformat="%.0f")
+    state = {}
+
+    def reset():
+        mujoco.mj_resetData(m, d)
+        mujoco.mj_forward(m, d)
+        state["com0"] = [d.subtree_com[b][2] for b in mugs]
+        state["ball"] = [None, None]
+        viz.clear(fig_lift, fig_con)
+
+    def mug_contacts(b):
+        return sum(1 for c in d.contact[:d.ncon]
+                   if b in (m.geom_bodyid[c.geom1], m.geom_bodyid[c.geom2]))
+
+    def tick():
+        if d.time >= T_SHOW:
+            return
+        drive(m, d, props)
+        mujoco.mj_step(m, d)
+        if state["ball"][0] is None and d.time >= 0.5:
+            state["ball"] = [d.body(f"{p}ball").xpos[2] - d.body(f"{p}mug").xpos[2]
+                             for p, _ in props]
+        if round(d.time / m.opt.timestep) % 10 == 0:
+            for i, b in enumerate(mugs):
+                lift = (d.subtree_com[b][2] - state["com0"][i]) * 1e3
+                viz.add_point(fig_lift, i, d.time, lift)
+                viz.add_point(fig_con, i, d.time, mug_contacts(b))
+
+    def phase():
+        t = d.time
+        if t < 0.5:
+            return "ball falls"
+        if t < 1.5:
+            return "rod moves into the handle"
+        if t < 3.5:
+            return "rod lifts 12 cm"
+        return "rod holds" if t < T_SHOW else "finished: Backspace to replay"
+
+    def panel():
+        labels = ["", "collision geoms on the mug",
+                  "ball above mug base (now)", "ball at t = 0.5 s",
+                  "mug lift (now)", "contacts on the mug (now)",
+                  "us per mj_step (alone, no viewer)"]
+        cells = []
+        for i, (p, _) in enumerate(props):
+            ball_now = (d.body(f"{p}ball").xpos[2]
+                        - d.body(f"{p}mug").xpos[2]) * 1e3
+            at05 = state["ball"][i]
+            cells.append([
+                "A: single hull" if i == 0 else f"B: CoACD {threshold:g}",
+                f"{n_col[i]}", f"{ball_now:6.1f} mm",
+                "-" if at05 is None else f"{at05 * 1e3:6.1f} mm",
+                f"{(d.subtree_com[mugs[i]][2] - state['com0'][i]) * 1e3:6.1f}"
+                " mm", f"{mug_contacts(mugs[i])}",
+                f"{table[i]['us_step']:.1f}"])
+        values = [f"{x:18s}  {y}" for x, y in zip(*cells)]
+        return "\n".join(labels), "\n".join(values)
+
+    per_frame = 8
+    frame_dt = per_frame * m.opt.timestep / speed
+    reset()
+    with mujoco.viewer.launch_passive(m, d, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
         with v.lock():
             v.opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTPOINT] = True
             v.cam.lookat[:] = [0, 0, 0.06]
             v.cam.distance, v.cam.azimuth, v.cam.elevation = 0.8, 120, -25
         while v.is_running():
-            step_start = time.perf_counter()
-            if d.time > T_END + 1.5:              # loop the demo
-                mujoco.mj_resetData(m, d)
-            drive(m, d, props)
-            mujoco.mj_step(m, d)
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                with v.lock():
+                    reset()
+            for _ in range(keys.ticks(per_frame)):
+                tick()
+            with v.lock():
+                v.user_scn.ngeom = 0
+                viz.add_label(v.user_scn, [-0.15, -0.1, 0.0], "A")
+                viz.add_label(v.user_scn, [0.15, -0.1, 0.0], "B")
             v.sync()
-            remaining = m.opt.timestep - (time.perf_counter() - step_start)
-            if remaining > 0:
-                time.sleep(remaining)
+            # Overlays OUTSIDE v.lock() (inside, the viewer freezes).
+            viz.show_overlays(v, [
+                (viz.FONT, viz.GRID.mjGRID_TOPLEFT, *panel()),
+                (viz.FONT, viz.GRID.mjGRID_BOTTOMLEFT,
+                 *viz.help_panel(keys, speed, reset_text="replay",
+                                 extra=[("time", f"{d.time:.2f} s"),
+                                        ("now", phase()),
+                                        ("key 3", "B's collision pieces")])),
+            ], [fig_con, fig_lift])
+            viz.pace(frame_start, frame_dt)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--headless", action="store_true",
-                        help="run without a window and print the comparison")
+    parser.add_argument("--no-window", "--headless", action="store_true",
+                        dest="no_window",
+                        help="print the comparison and save the picture only")
     parser.add_argument("--threshold", type=float, default=0.05,
                         help="CoACD threshold for Model B (default 0.05)")
+    parser.add_argument("--speed", type=float, default=1.0,
+                        help="playback speed in the viewer (1 = real time)")
     args = parser.parse_args()
     mug.decompose(args.threshold)          # computes it once if not cached
-    if args.headless:
-        headless_report(args.threshold)
-    viewer(args.threshold, args.headless)
+    table = headless_report(args.threshold)
+    snapshots(args.threshold)
+    if not args.no_window:
+        print("\nOpening the viewer: A on the left, B on the right.")
+        show_viewer(args.threshold, table, args.speed)

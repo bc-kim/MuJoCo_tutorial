@@ -13,9 +13,21 @@ the script checks at the end whether the grasp and the placement worked.
 Grasp settings (slide 10) are set in pick_place_scene.xml / panda_scene.py:
 elliptic cone, impratio 10, condim 4 and friction 1 on the fingertip pads.
 
-Run:   python 06_pick_and_place.py              (viewer, real time)
-       python 06_pick_and_place.py --headless   (no window; saves an MP4 and
-                                                 a plot to outputs/)
+Viewer (default): the run in real time with contact points and forces.
+The waypoints of the state machine are drawn as spheres (the current one
+large, with a line from the tcp to it); a panel lists the states with the
+current one marked, plus box height, finger forces and gap; the plots show
+the box and tcp height and the two finger forces. At the end the check
+results stay on screen. After the viewer closes, the matplotlib plot of the
+same run opens.
+  Space pause / resume, Right arrow one interpolation point (10 ms) while
+  paused, Backspace restart the run.
+
+Run:   python 06_pick_and_place.py              (viewer, real time, then plot)
+       python 06_pick_and_place.py --speed 0.5  (slow motion)
+       python 06_pick_and_place.py --no-window  (no window; saves an MP4 and
+                                                 a plot to outputs/;
+                                                 --headless does the same)
 macOS: mjpython 06_pick_and_place.py
 """
 
@@ -24,9 +36,9 @@ import time
 
 import matplotlib
 import mujoco
-import mujoco.viewer
 import numpy as np
 
+import viz
 from panda_scene import (CLOSED, DOWN, OPEN, OUT, finger_forces, interpolate,
                          load_model, make_camera, reset_home, save_video,
                          solve_ik_pose)
@@ -36,13 +48,15 @@ NSTEP = 5          # physics steps per point: 5 x 2 ms = 10 ms -> 3 s per state
 
 
 def pick_and_place(m, d=None, grasp_offset=(0.0, 0.0, 0.0), hold_steps=100,
-                   on_step=None, verbose=True):
+                   on_step=None, verbose=True, on_state=None):
     """Run the slide-12 state machine once. Returns a log dict.
 
     grasp_offset  shifts the grasp point from the box centre (used in 07).
     hold_steps    extra interpolation points spent holding the box in the
                   air after the lift, to watch for slip.
     on_step       called as on_step(d) after every point (viewer, video).
+                  Returning False stops the run (returns None).
+    on_state      called as on_state(i, waypoints) when state i starts.
     """
     d = mujoco.MjData(m) if d is None else d
     d_plan = mujoco.MjData(m)          # second MjData, used only for IK
@@ -75,7 +89,9 @@ def pick_and_place(m, d=None, grasp_offset=(0.0, 0.0, 0.0), hold_steps=100,
     if verbose:
         print(f"{'state':9} {'time':>6} {'box z':>7} {'tcp z':>7} "
               f"{'F_left':>7} {'F_right':>7} {'finger gap':>10}")
-    for name, pose, grip in waypoints:
+    for k, (name, pose, grip) in enumerate(waypoints):
+        if on_state is not None:
+            on_state(k, waypoints)
         # Copy the current state into d_plan, so the IK starts from where the
         # arm is (speaker notes). The running simulation d is not touched.
         mujoco.mj_copyData(d_plan, m, d)
@@ -169,13 +185,16 @@ def check(log, verbose=True):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--headless", action="store_true",
+    parser.add_argument("--no-window", "--headless", dest="no_window",
+                        action="store_true",
                         help="no window; save a video and a plot")
+    parser.add_argument("--speed", type=float, default=1.0,
+                        help="playback speed in the viewer (1 = real time)")
     args = parser.parse_args()
     OUT.mkdir(exist_ok=True)
     m = load_model()
 
-    if args.headless:
+    if args.no_window:
         matplotlib.use("Agg")
         frames, fps = [], 30
         renderer = mujoco.Renderer(m, height=480, width=640)
@@ -198,26 +217,157 @@ def main():
         print(f"Saved {video} ({len(frames)} frames)")
         plot(log)
     else:
+        log = show_viewer(m, args.speed)
+        if log is not None:
+            import matplotlib.pyplot as plt
+            plot(log)
+            plt.show()
 
-        d = mujoco.MjData(m)
-        with mujoco.viewer.launch_passive(m, d) as viewer:
-            # Show contact points and forces (slide 19 notes).
-            viewer.opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTPOINT] = True
-            viewer.opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTFORCE] = True
-            start = time.perf_counter()
 
-            def on_step(d):
-                if not viewer.is_running():
-                    return False
-                viewer.sync()                 # show the new state
-                # Wait so that the motion runs in real time.
-                lag = d.time - (time.perf_counter() - start)
-                if lag > 0:
-                    time.sleep(lag)
+# ==========================================================================
+# Viewer: the state machine, live
+# ==========================================================================
+class Restart(Exception):
+    """Raised inside on_step to start the run again (Backspace)."""
 
-            log = pick_and_place(m, d, on_step=on_step)
-            if log is not None:
-                check(log)
+
+def show_viewer(m, speed):
+    """Run pick_and_place in the viewer. Returns the last complete log."""
+    import mujoco.viewer
+
+    d = mujoco.MjData(m)
+    ee = m.site("tcp").id
+    keys = viz.Keys()
+    st = {"k": 0, "waypoints": [], "result": None, "wall0": 0.0,
+          "t_run0": 0.0}
+    T_RUN = 26.0
+    fig_z = viz.make_figure("height [cm]", "", [0, T_RUN], [0, 25],
+                            [("box", (0.9, 0.35, 0.25)),
+                             ("tcp", (0.6, 0.8, 1.0))],
+                            xformat="%.0f", yformat="%.0f")
+    fig_f = viz.make_figure("finger force [N]", "", [0, T_RUN], [0, 3],
+                            [("left", (1.0, 0.75, 0.2)),
+                             ("right", (0.4, 0.9, 0.4))],
+                            xformat="%.0f", yformat="%.1f")
+
+    def on_state(k, waypoints):
+        st["k"], st["waypoints"] = k, waypoints
+
+    def state_panel():
+        left, right = ["state"], [f"t = {d.time:5.2f} s"]
+        for k, (name, _, grip) in enumerate(st["waypoints"]):
+            done = k < st["k"] or st["result"] is not None
+            left.append(("> " if k == st["k"] and st["result"] is None
+                         else "   ") + name)
+            right.append(("done" if done else "now" if k == st["k"]
+                          else "") + ("" if grip == OPEN else "  (closed)"))
+        return "\n".join(left), "\n".join(right)
+
+    def info_panel():
+        fl, fr = finger_forces(m, d)
+        left = ["box height", "tcp height", "finger forces",
+                "finger gap", "box to goal (xy)"]
+        goal = m.site("goal").pos
+        right = [f"{d.body('box').xpos[2] * 1e3:.1f} mm",
+                 f"{d.site_xpos[ee][2] * 1e3:.1f} mm",
+                 f"{fl:.2f} N, {fr:.2f} N",
+                 f"{(d.qpos[7] + d.qpos[8]) * 1e3:.1f} mm",
+                 f"{np.linalg.norm(d.body('box').xpos[:2] - goal[:2]) * 1e3:.1f}"
+                 " mm"]
+        r = st["result"]
+        if r is not None:
+            left += ["CHECK: " + ("success" if r["ok"] else "FAILED"), ""]
+            right += [f"raised {r['lifted'] * 1e3:.1f} mm, "
+                      f"slip {r['slip'] * 1e3:.2f} mm",
+                      f"placed {r['place_err'] * 1e3:.1f} mm off goal"]
+        return "\n".join(left), "\n".join(right)
+
+    def draw(v):
+        with v.lock():
+            keys.guard(v)                   # undo the viewer's own toggles
+            scn = v.user_scn
+            scn.ngeom = 0
+            for k, (_, pose, grip) in enumerate(st["waypoints"]):
+                cur = k == st["k"] and st["result"] is None
+                rgb = (0.3, 0.7, 1.0) if grip == OPEN else (1.0, 0.5, 0.2)
+                viz.add_sphere(scn, pose, 0.012 if cur else 0.006,
+                               (*rgb, 0.9 if cur else 0.4))
+                if cur:
+                    viz.add_line(scn, d.site_xpos[ee], pose, 3, (*rgb, 1))
+        v.sync()
+        if st["result"] is not None:
+            status = "finished: Backspace replays"
+        else:
+            status = "PAUSED" if keys.paused else f"running {speed:g}x"
+        viz.overlay(v, [
+            ("topleft", *state_panel()),
+            ("topright", *info_panel()),
+            ("bottomleft", *viz.help_panel(status, [
+                ("Space", "pause / resume"),
+                ("Right", "one point = 10 ms (paused)"),
+                ("Backspace", "restart the run"),
+                ("spheres", "waypoints: blue open, orange closed"),
+            ])),
+        ], [fig_f, fig_z])
+
+    def on_step(dd):
+        if not v.is_running():
+            return False
+        st["n"] = st.get("n", 0) + 1
+        if st["n"] % 4 == 0:              # every 40 ms: 1000 points max
+            t = dd.time - st["t_run0"]
+            fl, fr = finger_forces(m, dd)
+            viz.add_point(fig_z, 0, t, dd.body("box").xpos[2] * 100)
+            viz.add_point(fig_z, 1, t, dd.site_xpos[ee][2] * 100)
+            viz.add_point(fig_f, 0, t, fl)
+            viz.add_point(fig_f, 1, t, fr)
+        draw(v)
+        if keys.take_reset():
+            raise Restart
+        # Real-time pacing: wall time follows simulated time / speed.
+        lag = (dd.time / speed) - (time.perf_counter() - st["wall0"])
+        if lag > 0:
+            time.sleep(lag)
+        if keys.paused:
+            while v.is_running():
+                if keys.take_reset():
+                    raise Restart
+                if keys.take_single() or not keys.paused:
+                    break
+                draw(v)
+                time.sleep(0.02)
+            st["wall0"] = time.perf_counter() - dd.time / speed
+        return None
+
+    last_log = None
+    with mujoco.viewer.launch_passive(m, d, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        # Show contact points and forces (slide 19 notes).
+        v.opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTPOINT] = True
+        v.opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTFORCE] = True
+        v.cam.lookat[:] = [0.4, -0.15, 0.0]
+        v.cam.distance, v.cam.azimuth, v.cam.elevation = 1.6, 60, -35
+        while v.is_running():
+            viz.clear(fig_z, fig_f)
+            st.update(k=0, waypoints=[], result=None, n=0)
+            # pick_and_place settles for 0.5 s before the first state; the
+            # plots start there.
+            st["t_run0"] = 250 * m.opt.timestep
+            st["wall0"] = time.perf_counter() - st["t_run0"] / speed
+            try:
+                log = pick_and_place(m, d, on_step=on_step,
+                                     on_state=on_state)
+            except Restart:
+                continue
+            if log is None:                       # window closed
+                break
+            st["result"] = check(log)
+            last_log = log
+            while v.is_running() and not keys.take_reset():
+                draw(v)                           # hold the final state
+                time.sleep(0.03)
+    return last_log
 
 
 def plot(log):

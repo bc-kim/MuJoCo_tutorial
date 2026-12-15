@@ -12,19 +12,49 @@ training on it, run the cheap checks that catch most failures (slide 14):
      "warmer / colder" at every step.
   4. make_vec_env accepts the class instead of a name (slide 19).
 
+The script prints the checks to the terminal, then opens:
+  1. MuJoCo viewer: the ReachEnv itself, one env.step (20 ms) per frame.
+     Green sphere = goal (the env moves it at every reset), white line =
+     the distance the reward measures. The panel shows the 17 observation
+     numbers, reward, terminated and truncated; plots show the distance
+     with the 1 cm success line, and joint 2's angle vs its velocity (the
+     observation scales of check 2).
+     Space pauses, Right arrow does one env.step while paused, Backspace
+     resets (new goal), C switches between the random policy and a simple
+     hand-written controller (inverse kinematics + integral action) that
+     shows the dense reward rising and terminated = True at 1 cm.
+  2. Matplotlib: observation scales and the random baseline's closest
+     approach to the goal.
+
 Run:   python 03_reach_env_check.py
+       python 03_reach_env_check.py --no-window   (terminal output only)
 """
 
+import argparse
 import warnings
+from pathlib import Path
 
+import matplotlib
+import mujoco
 import numpy as np
 from stable_baselines3.common.env_checker import check_env
 from stable_baselines3.common.env_util import make_vec_env
 
-from reach_env import SUCCESS_DIST, ReachEnv, make_reach_env
+from reach_env import FRAME_SKIP, SUCCESS_DIST, ReachEnv, make_reach_env
+
+HERE = Path(__file__).parent
+OUT = HERE / "outputs"
+OUT.mkdir(exist_ok=True)
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output only, no windows")
+    args = parser.parse_args()
+    if args.no_window:
+        matplotlib.use("Agg")
+
     # ----------------------------------------------------------------------
     # 1. check_env
     # ----------------------------------------------------------------------
@@ -99,6 +129,126 @@ def main():
     print(f"\n=== 4. make_vec_env(ReachEnv, n_envs=8) -> {type(vec).__name__}, "
           f"{vec.num_envs} envs, obs {vec.observation_space.shape} ===")
     vec.close()
+
+    if not args.no_window:
+        print("\nOpening the viewer: close it to see the plot.")
+        show_viewer()
+    plot_checks(names, obs_log, closest, show=not args.no_window)
+
+
+# ==========================================================================
+# Viewer: the environment, its reward and its flags
+# ==========================================================================
+def show_viewer():
+    from viz import (add_line, add_point, clear_figure, fmt, make_figure,
+                     run_gym_viewer, set_hline)
+
+    env = ReachEnv()
+    m, d = env.m, env.d
+    rng = np.random.default_rng(0)
+    mode = {"ctrl": False, "q_goal": None, "integral": None, "tries": 0, "hits": 0}
+    d_ik = mujoco.MjData(m)                        # scratch data for the IK
+    fig_d = make_figure("distance hand - goal [cm]", "time [s]",
+                        names=["distance", "1 cm = success"],
+                        xrange=(0, 5), yrange=(0, 60), yformat="%.0f")
+    fig_q = make_figure("joint 2: obs[1] and obs[8]", "time [s]",
+                        names=["angle [rad]", "velocity [rad/s]"],
+                        xrange=(0, 5), yrange=(-10, 10), yformat="%.0f")
+
+    def inverse_kinematics(goal):
+        """Joint angles that put the hand on the goal (kinematics only):
+        damped least-squares steps q += J^T (J J^T + l I)^-1 (goal - hand)."""
+        q = np.array([0, 0.3, 0, -1.0, 0, 0.5, 0.0])
+        for _ in range(200):
+            d_ik.qpos[:] = q
+            mujoco.mj_kinematics(m, d_ik)
+            mujoco.mj_comPos(m, d_ik)
+            jac = np.zeros((3, m.nv))
+            mujoco.mj_jacSite(m, d_ik, jac, None, env.ee)
+            err = goal - d_ik.site_xpos[env.ee]
+            q += 0.5 * jac.T @ np.linalg.solve(jac @ jac.T + 1e-2 * np.eye(3), err)
+            q = np.clip(q, *m.jnt_range.T)
+        return q
+
+    def on_reset(ep):
+        mode["q_goal"] = inverse_kinematics(env.goal)
+        mode["integral"] = np.zeros(m.nu)
+        mode["tries"] += 1
+        clear_figure(fig_d, xrange=(0, 5), yrange=(0, 60))
+        clear_figure(fig_q, xrange=(0, 5), yrange=(-10, 10))
+        set_hline(fig_d, 1, 0, 5, SUCCESS_DIST * 100)
+
+    def on_step(ep):
+        add_point(fig_d, 0, d.time, ep.info["dist"] * 100)
+        add_point(fig_q, 0, d.time, ep.obs[1])
+        add_point(fig_q, 1, d.time, ep.obs[8])
+        mode["hits"] += int(ep.terminated)
+
+    def policy(obs, ep):
+        if not mode["ctrl"]:
+            return env.action_space.sample()
+        # Hand-written reacher: command the IK angles, plus an integral term
+        # that removes the gravity sag of the soft servos (see arm.xml).
+        mode["integral"] += 0.1 * (mode["q_goal"] - d.qpos)
+        action = np.clip(mode["q_goal"] + mode["integral"], *m.actuator_ctrlrange.T)
+        return action.astype(np.float32)
+
+    def on_key(code, ep):                          # C: random <-> controller
+        mode["ctrl"] = not mode["ctrl"]
+        mode["tries"] = mode["hits"] = 0
+        return True
+
+    def panel(ep):
+        o = ep.obs
+        who = "hand-written controller" if mode["ctrl"] else "random policy"
+        labels = [f"ReachEnv, {who}", "obs[0:7]   joint angles [rad]",
+                  "obs[7:14]  joint velocities", "obs[14:17] goal [m]",
+                  "reward = -distance", "terminated (dist < 1 cm)",
+                  "truncated (t >= 5 s)", f"reached 1 cm ({who.split()[0]})"]
+        values = [f"episode {ep.count}, step {ep.step}, t = {d.time:.2f} s",
+                  fmt(o[0:7], 2, 5), fmt(o[7:14], 1, 5), fmt(o[14:17], 2, 5),
+                  f"{ep.reward:+.3f}   return {ep.ret:+.1f}",
+                  str(ep.terminated), str(ep.truncated),
+                  f"{mode['hits']} of {mode['tries']} episodes"]
+        return "\n".join(labels), "\n".join(values)
+
+    def draw(scn, ep):
+        add_line(scn, d.site(env.ee).xpos, env.goal, [1, 1, 1, 0.6])
+
+    run_gym_viewer(env, policy, dt=m.opt.timestep * FRAME_SKIP, seed=0,
+                   panel=panel, on_step=on_step, on_reset=on_reset, on_key=on_key,
+                   extra_keys=[ord("C")], help_extra=[("C", "random / controller")],
+                   figures=[fig_d, fig_q], draw=draw, hold=1.0,
+                   camera=dict(distance=2.4, elevation=-22, azimuth=150,
+                               lookat=[0.35, 0, 0.4]))
+    env.close()
+
+
+def plot_checks(names, obs_log, closest, show):
+    import matplotlib.pyplot as plt
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 4.2))
+    std = obs_log.std(axis=0)
+    colors = ["tab:blue"] * 7 + ["tab:orange"] * 7 + ["tab:green"] * 3
+    ax1.bar(range(len(names)), std, color=colors)
+    ax1.set_xticks(range(len(names)), names, rotation=60, fontsize=8)
+    ax1.set_yscale("log")
+    ax1.axhline(1, color="gray", lw=0.8)
+    ax1.set(ylabel="std under random actions (log)",
+            title="Observation scales: angles, velocities (~10x), goal")
+
+    ax2.hist(np.array(closest) * 100, bins=25, color="tab:gray")
+    ax2.axvline(SUCCESS_DIST * 100, color="tab:red", lw=2, label="1 cm = success")
+    ax2.set_xlim(left=0)
+    ax2.set(xlabel="closest approach in the episode [cm]", ylabel="episodes",
+            title="Random policy, 100 episodes: success-only reward stays 0")
+    ax2.legend()
+    fig.tight_layout()
+    png = OUT / "reach_env_check.png"
+    fig.savefig(png, dpi=120)
+    print(f"Saved {png}")
+    if show:
+        plt.show()
 
 
 if __name__ == "__main__":

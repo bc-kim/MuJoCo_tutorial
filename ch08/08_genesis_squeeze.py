@@ -13,8 +13,16 @@ is printed with both columns.
 
 The first run compiles GPU kernels and can take several minutes.
 
-Run:   python 08_genesis_squeeze.py              (headless, saves a video)
-       python 08_genesis_squeeze.py --viewer     (also opens the Genesis viewer)
+Windows (skipped with --no-window):
+  1. The Genesis viewer shows the squeeze live (paced to real time, so
+     the GPU time printed with the viewer open is higher; use --no-window
+     for the real number).
+  2. After the run, Matplotlib plots what was logged every 10 ms: pad
+     servo force vs squeeze and cube width vs time for both materials,
+     next to the MuJoCo Flex (StVK) curves if 05 has been run.
+
+Run:   python 08_genesis_squeeze.py              (viewer, then the plot)
+       python 08_genesis_squeeze.py --no-window  (headless: terminal, video, png)
 """
 
 import argparse
@@ -24,6 +32,7 @@ import time
 from pathlib import Path
 
 import genesis as gs
+import matplotlib
 import mediapy as media
 import numpy as np
 import torch
@@ -72,8 +81,15 @@ def shape(p):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--viewer", action="store_true", help="open the viewer")
+    parser.add_argument("--no-window", action="store_true",
+                        help="no Genesis viewer and no plot window")
+    parser.add_argument("--viewer", action="store_true",
+                        help=argparse.SUPPRESS)   # old flag: the viewer is now the default
     args = parser.parse_args()
+    show = not args.no_window
+    if not show:
+        matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
 
     t0 = time.perf_counter()
     gs.init(backend=gs.gpu, logging_level="warning")
@@ -82,7 +98,10 @@ def main():
         mpm_options=gs.options.MPMOptions(
             lower_bound=(-0.35, -0.15, -0.05), upper_bound=(0.35, 0.15, 0.2),
             grid_density=GRID_DENSITY),
-        show_viewer=args.viewer)
+        viewer_options=gs.options.ViewerOptions(camera_pos=(0.0, -0.75, 0.3),
+                                                camera_lookat=(0.0, 0.0, 0.04),
+                                                camera_fov=40),
+        show_viewer=show)
     scene.add_entity(gs.morphs.Plane())
 
     materials = {
@@ -124,6 +143,7 @@ def main():
 
     start_shape = {n: shape(particles(c)) for n, (_, c, _) in setups.items()}
     results = {n: {"speed_hold": 0.0} for n in setups}
+    traces = {n: {"t": [], "gap": [], "force": [], "width": []} for n in setups}
     frames, fps = [], 30
     physics = 0.0
     n_steps = int(round(T_END / DT))
@@ -152,6 +172,16 @@ def main():
                 # half a particle inside the surface (mid-height width).
                 r["pad_penetration"] = float(
                     (r["squeezed"][0] + cube.particle_size - r["pad_gap"]) / 2)
+        if (step + 1) % 5 == 0:               # every 10 ms, for the plots
+            for name, (gripper, cube, dofs) in setups.items():
+                tr = traces[name]
+                q = gripper.get_dofs_position(dofs).cpu().numpy()
+                # Servo force on the right pad; it pushes towards -x to squeeze.
+                f = gripper.get_dofs_control_force(dofs)
+                tr["t"].append(t)
+                tr["gap"].append(float(q[1] - q[0]))
+                tr["force"].append(float(-f[1]) if f is not None else np.nan)
+                tr["width"].append(shape(particles(cube))[0])
         if len(frames) < t * fps:
             frames.append(cam.render()[0])
     for name, (_, cube, _) in setups.items():
@@ -208,6 +238,42 @@ def main():
         print(f"  ElastoPlastic after release: {fmt(gp['released'])} (keeps the dent)")
     else:
         print("\n(Run 05_flex_squeeze.py first to print the side-by-side table.)")
+    if show:
+        print("(the GPU time above includes the viewer, paced to real time; "
+              "--no-window for the headless number)")
+
+    # ----------------------------------------------------------------------
+    # Plot the logged curves (and the Flex StVK ones from 05, if saved)
+    # ----------------------------------------------------------------------
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4))
+    curves = [(f"Genesis MPM.{n}", traces[n], "-") for n in traces]
+    if flex_file.exists():
+        flex_tr = json.loads(flex_file.read_text())["A"].get("trace")
+        if flex_tr:
+            curves.append(("MuJoCo Flex StVK (05, contact force)", flex_tr, "--"))
+    for label, tr, style in curves:
+        closure = (2 * OPEN - np.array(tr["gap"])) * 1e3
+        ax1.plot(closure, tr["force"], style, label=label)
+        ax2.plot(tr["t"], np.array(tr["width"]) * 100, style, label=label)
+    # The Genesis curves are the servo force. While the pad moves it also
+    # carries the PD damping force (the flat ~10 N before contact), so only
+    # the part where the pads hold still is a clean grip force.
+    ax1.text(2, 14, "flat part before contact: damping\nforce of the moving pad, not grip",
+             fontsize=8, color="gray", va="bottom")
+    ax1.set(xlabel="pad closure from 12 cm [mm]", ylabel="right pad force [N]",
+            title="Pad force vs squeeze (Genesis: servo force)")
+    ax2.axvspan(T_CLOSE0, T_CLOSE1, color="0.9")
+    ax2.axvspan(T_OPEN0, T_OPEN1, color="0.8")
+    ax2.set(xlabel="time [s]", ylabel="cube width at mid-height [cm]",
+            title="Width (grey: closing, opening)")
+    ax1.legend(fontsize=8)
+    ax2.legend(fontsize=8)
+    fig.tight_layout()
+    png = OUT / "08_genesis_squeeze.png"
+    fig.savefig(png, dpi=120)
+    print(f"Saved {png}")
+    if show:
+        plt.show()
 
 
 if __name__ == "__main__":

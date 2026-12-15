@@ -8,11 +8,28 @@ geoms, with density rho = 1000 kg/m^3 (water) unless the geom sets another.
 
 (1/3 with half-sizes is the familiar 1/12 m (B^2 + C^2) with full lengths.)
 
+The script prints everything to the terminal first, then opens a MuJoCo
+viewer with four boxes of the same size (no gravity), one per case below:
+    water (default density), aluminium (density 2700), 1 mm aluminium shell
+    (shellinertia), and explicit <inertial> values from CAD.
+Every box gets the same torque about z for 1 s and then spins freely, so
+the one with the smallest I_zz spins fastest (omega = tau t / I_zz).
+The inertia boxes (the uniform box with the same mass and inertia) are
+drawn; a panel compares mass and I_zz with the formula, and a plot shows
+the spin rates. Space pauses, Right arrow steps, Backspace restarts.
+
 Run:   python 03_mass_inertia.py
+       python 03_mass_inertia.py --no-window   (terminal output only)
+macOS: mjpython 03_mass_inertia.py             (the viewer needs mjpython)
 """
+
+import argparse
+import time
 
 import mujoco
 import numpy as np
+
+import viz
 
 a, b, c = 0.10, 0.05, 0.02           # half-sizes [m]
 
@@ -88,3 +105,133 @@ for name, (attrs, volume) in shapes.items():
         f"</worldbody></mujoco>")
     print(f"{name:8s} MuJoCo {m.body_mass[1]:.4f} kg, rho*V = "
           f"{rho * volume:.4f} kg")
+
+
+# ==========================================================================
+# Window: same box, four mass models, same torque
+# ==========================================================================
+TAU = 0.003            # N m about z, applied for PULSE seconds
+PULSE = 1.0
+T_END = 8.0
+CASES = [  # name, geom attributes, explicit inertial, colour
+    ("water 1000", "", "", (0.3, 0.6, 0.95)),
+    ("aluminium 2700", 'density="2700"', "", (0.7, 0.7, 0.75)),
+    ("Al shell 1 mm", 'shellinertia="true" density="2.7"', "",
+     (0.95, 0.6, 0.15)),
+    ("CAD <inertial>", "",
+     '<inertial pos="0.01 0 0" mass="0.35" diaginertia="2.1e-4 8.0e-4 9.5e-4"/>',
+     (0.3, 0.75, 0.35)),
+]
+XS = [-0.75, -0.25, 0.25, 0.75]
+
+
+def cases_model():
+    bodies = "".join(
+        f'<body name="b{i}" pos="{x} 0 0.3"><freejoint/>{inertial}'
+        f'<geom type="box" size="{a} {b} {c}" {attrs} '
+        f'rgba="{rgb[0]} {rgb[1]} {rgb[2]} 1"/></body>'
+        for i, ((_, attrs, inertial, rgb), x) in enumerate(zip(CASES, XS)))
+    return mujoco.MjModel.from_xml_string(f"""
+<mujoco>
+  <option gravity="0 0 0"/>
+  <default><geom contype="0" conaffinity="0"/></default>
+  <visual><rgba inertia=".85 .1 .1 .35"/></visual>
+  <worldbody>
+    <light pos="0 0 3"/>
+    <geom type="plane" size="1.2 0.5 0.1" rgba=".9 .9 .9 1"/>
+    {bodies}
+  </worldbody>
+</mujoco>""")
+
+
+def show_viewer():
+    import mujoco.viewer
+
+    mc = cases_model()
+    dc = mujoco.MjData(mc)
+    keys = viz.Keys()
+    Izz = mc.body_inertia[1:, 2]
+    fig = viz.make_figure("spin rate omega_z [rad/s]", [0, T_END], [0, 4],
+                          [(c[0], c[3]) for c in CASES],
+                          xformat="%.0f", yformat="%.0f", grid=(5, 5))
+
+    def reset():
+        mujoco.mj_resetData(mc, dc)
+        mujoco.mj_forward(mc, dc)
+        viz.clear(fig)
+
+    def tick():
+        if dc.time >= T_END:
+            return
+        dc.xfrc_applied[1:, 5] = TAU if dc.time < PULSE else 0.0
+        mujoco.mj_step(mc, dc)
+        if round(dc.time / mc.opt.timestep) % 20 == 0:
+            for i in range(len(CASES)):
+                viz.add_point(fig, i, dc.time, dc.qvel[6 * i + 5])
+
+    def panel():
+        labels = ["same box 0.2 x 0.1 x 0.04 m", ""]
+        values = ["mass,  I_zz (MuJoCo) vs 1/3 m (a^2 + b^2),  "
+                  "omega = tau t / I_zz vs simulated", ""]
+        for i, (name, attrs, inertial, _) in enumerate(CASES):
+            mass = mc.body_mass[i + 1]
+            if inertial:
+                formula = "from CAD"
+            elif "shell" in attrs:
+                formula = "(hollow)"
+            else:
+                formula = f"{mass / 3 * (a**2 + b**2):.3e}"
+            labels.append(name)
+            values.append(f"{mass:.4f} kg,  I_zz {Izz[i]:.3e} vs {formula},  "
+                          f"omega {TAU * PULSE / Izz[i]:.3f} vs "
+                          f"{dc.qvel[6 * i + 5]:.3f} rad/s")
+        labels += ["", "torque"]
+        values += ["", f"{TAU} N m about z for {PULSE:g} s"
+                   f" ({'on' if dc.time < PULSE else 'off'})"]
+        return "\n".join(labels), "\n".join(values)
+
+    def decorate(scn):
+        for (name, *_), x in zip(CASES, XS):
+            viz.add_label(scn, [x - 0.08, -0.25, 0.3], name)
+
+    per_frame = 8
+    frame_dt = per_frame * mc.opt.timestep
+    reset()
+    with mujoco.viewer.launch_passive(mc, dc, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 2.2, -40, 90
+        v.cam.lookat[:] = [0, 0, 0.45]
+        with v.lock():
+            v.opt.flags[mujoco.mjtVisFlag.mjVIS_INERTIA] = True
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                with v.lock():
+                    reset()
+            for _ in range(keys.ticks(per_frame)):
+                tick()
+            with v.lock():
+                v.user_scn.ngeom = 0
+                decorate(v.user_scn)
+            v.sync()
+            # Overlays OUTSIDE v.lock() (inside, the viewer freezes).
+            viz.show_overlays(v, [
+                (viz.FONT, viz.GRID.mjGRID_TOPLEFT, *panel()),
+                (viz.FONT, viz.GRID.mjGRID_BOTTOMLEFT,
+                 *viz.help_panel(keys, reset_text="start again",
+                                 extra=[("time", f"{dc.time:.2f} s"),
+                                        ("red boxes", "inertia boxes "
+                                         "(Rendering > Inertia)")])),
+            ], [fig])
+            viz.pace(frame_start, frame_dt)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output only, no window")
+    args = parser.parse_args()
+    if not args.no_window:
+        print("\nOpening the viewer: same torque, four mass models.")
+        show_viewer()

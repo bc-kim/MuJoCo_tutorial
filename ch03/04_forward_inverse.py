@@ -12,13 +12,29 @@ Part 3  using mj_inverse along a trajectory (open-loop computed torque), and
         checking the torques against the motor limits.
 Part 4  mj_step1 / mj_step2: compute ctrl from the freshly updated state.
 
+After the terminal output, a viewer runs part 3 live: the arm follows the
+swing with feed-forward torques from mj_inverse, a transparent ghost shows the
+desired pose, the plots show the torques against the motor limit and the
+tracking error, and the panel shows the stale-sensor effect of part 4 at
+every step (mj_step, then mj_step1).
+
 Run:   python 04_forward_inverse.py
+       python 04_forward_inverse.py --no-window   (terminal output only)
+macOS: mjpython 04_forward_inverse.py
 """
 
+import argparse
 from pathlib import Path
 
 import mujoco
 import numpy as np
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--no-window", action="store_true",
+                    help="terminal output only, no viewer")
+parser.add_argument("--speed", type=float, default=0.5,
+                    help="playback speed in the viewer (1 = real time)")
+args = parser.parse_args()
 
 np.set_printoptions(precision=4, suppress=True)
 HERE = Path(__file__).parent
@@ -143,3 +159,125 @@ mujoco.mj_step2(m, d)
 print(f"time after mj_step2: {d.time:.3f} s  (one full step, same as mj_step)")
 print("Note: the split works with Euler, implicit and implicitfast; with RK4,"
       " mj_step2 falls back to Euler integration.")
+
+
+# ==========================================================================
+# Viewer: computed torque live, with the desired pose as a ghost
+# ==========================================================================
+PLOT_T = 2 * T
+
+
+def show_viewer(speed):
+    import viewer_tools as vt
+
+    dv = mujoco.MjData(m)           # the simulated arm (drawn by the viewer)
+    # The ghost: a copy of the model in which only the two links are visible
+    # (mjv_addGeoms skips geoms with alpha 0), in transparent yellow.
+    mg = mujoco.MjModel.from_xml_path(str(HERE / "arm.xml"))
+    mg.geom_rgba[:, 3] = 0
+    for name in ("link1", "link2"):
+        mg.geom_rgba[mg.geom(name).id] = (1.0, 0.85, 0.2, 0.35)
+    mg.site_rgba[:, 3] = 0
+    dg = mujoco.MjData(mg)          # the desired pose (drawn as a ghost)
+    dchk = mujoco.MjData(m)         # scratch data for the forward-inverse check
+    jq = [m.joint("j1").qposadr[0], m.joint("j2").qposadr[0]]
+    limit = m.actuator_ctrlrange[:, 1]
+    fig_tau = vt.make_figure("mj_inverse torque [N m]", [0, PLOT_T], [-10, 10],
+                             [("j1", (0.3, 0.6, 1.0)), ("j2", (0.3, 0.8, 0.8))],
+                             yformat="%.0f")
+    fig_err = vt.make_figure("tracking error [deg]", [0, PLOT_T], [-8, 8],
+                             [("j1", (0.3, 0.6, 1.0)), ("j2", (0.3, 0.8, 0.8))],
+                             yformat="%.0f")
+    st = {}
+
+    def reset():
+        mujoco.mj_resetData(m, dv)
+        dv.qpos[:] = q0
+        dv.qvel[arm] = desired(0.0)[1]
+        mujoco.mj_forward(m, dv)
+        st.update(peak=np.zeros(2), stale=None, fresh=None, fwdinv=0.0,
+                  err=np.zeros(2))
+        vt.clear_figure(fig_tau)
+        vt.clear_figure(fig_err)
+
+    def one_step():
+        qd, vd, ad = desired(dv.time)
+        mujoco.mj_copyData(dinv, m, dv)
+        dinv.qpos[jq] = qd
+        dinv.qvel[arm] = vd
+        dinv.qacc[:] = 0
+        dinv.qacc[arm] = ad
+        mujoco.mj_inverse(m, dinv)
+        dv.ctrl[:] = dinv.qfrc_inverse[arm]
+        st["peak"] = np.maximum(st["peak"], np.abs(dv.ctrl))
+        t = dv.time
+        mujoco.mj_step(m, dv)
+        st["stale"] = dv.sensor("ee_pos").data.copy()   # from before the step
+        mujoco.mj_step1(m, dv)                          # stages 1-2, new state
+        st["fresh"] = dv.sensor("ee_pos").data.copy()
+        st["err"] = np.degrees(dv.qpos[jq] - desired(dv.time)[0])
+        # Forward-inverse check on a copy (part 2): should be ~1e-15.
+        mujoco.mj_copyData(dchk, m, dv)
+        mujoco.mj_forward(m, dchk)
+        dchk.qacc[:] = dchk.qacc.copy()
+        mujoco.mj_inverse(m, dchk)
+        st["fwdinv"] = np.abs(dchk.qfrc_inverse - dchk.qfrc_actuator
+                              - dchk.qfrc_applied).max()
+        if t <= PLOT_T:
+            for i in range(2):
+                vt.add_point(fig_tau, i, t, dv.ctrl[i])
+                vt.add_point(fig_err, i, dv.time, st["err"][i])
+
+    def advance(dt):
+        for _ in range(int(round(dt / m.opt.timestep)) or 1):
+            one_step()
+
+    def draw(scn, opt, pert):
+        # The ghost: the arm at the desired pose, transparent.
+        dg.qpos[:] = dv.qpos
+        dg.qpos[jq] = desired(dv.time)[0]
+        mujoco.mj_kinematics(mg, dg)
+        mujoco.mjv_addGeoms(mg, dg, opt, pert, mujoco.mjtCatBit.mjCAT_DYNAMIC,
+                            scn)
+        vt.add_label(scn, dg.site_xpos[m.site("ee").id] + [0, 0, 0.05],
+                     "desired (ghost)")
+
+    def panel():
+        tau = dv.ctrl
+        left = [f"t = {dv.time:.2f} s", "torque j1, j2 (mj_inverse)",
+                "peak so far", "motor limit", "tracking error j1, j2",
+                "fwd-inv mismatch"]
+        right = ["feed-forward only",
+                 f"{tau[0]:+6.2f}  {tau[1]:+6.2f} N m",
+                 f"{st['peak'][0]:6.2f}  {st['peak'][1]:6.2f} N m",
+                 f"+-{limit[0]:.0f} N m: " + ("OK" if np.all(st["peak"] <= limit)
+                                             else "TOO WEAK"),
+                 f"{st['err'][0]:+.3f}  {st['err'][1]:+.3f} deg",
+                 f"{st['fwdinv']:.1e} N m"]
+        return "\n".join(left), "\n".join(right)
+
+    def sensor_panel():
+        if st["stale"] is None:
+            return "mj_step / mj_step1", "(step first)"
+        diff = np.linalg.norm(st["fresh"] - st["stale"]) * 1000
+        left = ["ee sensor (part 4)", "after mj_step", "after mj_step1",
+                "difference"]
+        right = ["x, y, z [m]",
+                 np.array2string(st["stale"], precision=3),
+                 np.array2string(st["fresh"], precision=3),
+                 f"{diff:.2f} mm (one step old)"]
+        return "\n".join(left), "\n".join(right)
+
+    vt.run_viewer(m, dv, advance=advance, reset=reset, single=one_step,
+                  draw=draw, panels=lambda: [
+                      (vt.GRID.mjGRID_TOPLEFT, *panel()),
+                      (vt.GRID.mjGRID_TOPRIGHT, *sensor_panel())],
+                  figures=lambda: [fig_tau, fig_err],
+                  cam=dict(distance=2.0, elevation=-5, azimuth=90,
+                           lookat=[0.25, 0.1, 0.45]),
+                  contacts=True, speed=speed)
+
+
+if not args.no_window:
+    print("\nOpening the viewer: the swing of part 3, live.")
+    show_viewer(args.speed)

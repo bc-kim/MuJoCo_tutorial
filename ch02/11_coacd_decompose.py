@@ -14,13 +14,25 @@ the pieces are cached in outputs/mug_coacd_<threshold>/. The first run
 decomposes the missing thresholds in parallel; later runs take seconds.
 Delete those folders to decompose again.
 
+After the terminal output a MuJoCo viewer shows the threshold sweep side
+by side: the single hull and the four CoACD results, each with its convex
+pieces in colour and a ball dropped into it. A marker in each handle hole
+is green when the hole stays open, red when the pieces close it. A panel
+repeats the table, a plot shows the ball heights. Keys 2 and 3 toggle the
+visual mesh and the pieces. Space pauses, Right arrow steps once while
+paused, Backspace drops the balls again.
+
 Run:   python 11_coacd_decompose.py
+       python 11_coacd_decompose.py --no-window   (terminal and files only)
 Then:  python -m mujoco.viewer --mjcf=outputs/mug_coacd.xml
        (press 3 for the collision pieces, 2 to hide the visual mesh)
+macOS: mjpython 11_coacd_decompose.py
 """
 
+import argparse
 import importlib.util
 import shutil
+import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -30,6 +42,7 @@ import trimesh
 from scipy.spatial import Delaunay
 
 import mug
+import viz
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -92,14 +105,19 @@ def main():
     single_hull = trimesh.load(mesh_path, force="mesh").convex_hull.volume
     print(f"{'threshold':>9s} {'k':>3s} {'CoACD s':>7s} {'volume/cup':>10s} "
           f"{'ball rests':>11s} {'handle':>7s} {'pairs mug-mug':>13s}")
+    table = []                                     # kept for the viewer
+    z_hull = ball_rest_height(None)
+    table.append((None, 1, single_hull / cup_volume, z_hull, False))
     print(f"{'1 hull':>9s} {1:3d} {'-':>7s} {single_hull / cup_volume:10.2f} "
-          f"{ball_rest_height(None) * 1e3:8.1f} mm {'closed':>7s} {1:13d}")
+          f"{z_hull * 1e3:8.1f} mm {'closed':>7s} {1:13d}")
     for t in THRESHOLDS:
         p, s = mug.decompose(t, verbose=False)
         vol = sum(trimesh.Trimesh(v, f).volume for v, f in p)
         k = len(p)
+        z = ball_rest_height(t)
+        table.append((t, k, vol / cup_volume, z, handle_open(p)))
         print(f"{t:9.2f} {k:3d} {s:7.0f} {vol / cup_volume:10.2f} "
-              f"{ball_rest_height(t) * 1e3:8.1f} mm "
+              f"{z * 1e3:8.1f} mm "
               f"{'open' if handle_open(p) else 'closed':>7s} {k * k:13d}")
     print("volume/cup: total piece volume over the true material volume "
           "(1.00 = exact).")
@@ -140,7 +158,122 @@ def main():
     else:
         print("obj2mjcf: not installed here (`pip install obj2mjcf`). Then: "
               "obj2mjcf --obj-dir . --save-mjcf --decompose")
+    return table
+
+
+# ==========================================================================
+# Viewer: the threshold sweep side by side
+# ==========================================================================
+SPACING = 0.13
+T_DROP = 1.5
+BALL_RGB = [(0.9, 0.9, 0.9), (0.85, 0.25, 0.2), (0.95, 0.6, 0.1),
+            (0.25, 0.7, 0.3), (0.3, 0.5, 0.95)]
+
+
+def sweep_model(table):
+    """All five mugs in one model (so the viewer has every piece's mesh),
+    each with a ball above it."""
+    spec = None
+    xs = [SPACING * (i - 2) for i in range(len(table))]
+    for i, ((t, *_), x) in enumerate(zip(table, xs)):
+        spec = mug.mug_spec(t, pos=(x, 0, 0), name=f"m{i}", spec=spec)
+        ball = spec.worldbody.add_body(name=f"ball{i}", pos=[x, 0, 0.2])
+        ball.add_freejoint()
+        ball.add_geom(type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[0.015, 0, 0],
+                      rgba=list(BALL_RGB[i]) + [1])
+    m = spec.compile()
+    # see-through pieces and hull, so a marker inside a closed handle shows
+    m.geom_rgba[m.geom_group == 3, 3] = 0.6
+    m.geom_rgba[m.geom("m0_hull").id, 3] = 0.6
+    return m, xs
+
+
+def show_viewer(table):
+    import mujoco.viewer
+
+    m, xs = sweep_model(table)
+    d = mujoco.MjData(m)
+    names = ["1 hull"] + [f"CoACD {t:g}" for t in THRESHOLDS]
+    keys = viz.Keys()
+    fig = viz.make_figure("ball height z [mm]", [0, T_DROP], [0, 200],
+                          list(zip(names, BALL_RGB)), grid=(4, 5),
+                          yformat="%.0f")
+
+    def reset():
+        mujoco.mj_resetData(m, d)
+        mujoco.mj_forward(m, d)
+        viz.clear(fig)
+
+    def tick():
+        if d.time >= T_DROP:
+            return
+        mujoco.mj_step(m, d)
+        if round(d.time / m.opt.timestep) % 5 == 0:
+            for i in range(len(table)):
+                viz.add_point(fig, i, d.time, d.body(f"ball{i}").xpos[2] * 1e3)
+
+    def panel():
+        labels = ["", ""]
+        values = ["pieces k   volume/cup   ball now   handle   pairs k x k", ""]
+        for i, (name, (t, k, vol, z, open_)) in enumerate(zip(names, table)):
+            labels.append(name)
+            values.append(f"{k:3d}          {vol:5.2f}          "
+                          f"{d.body(f'ball{i}').xpos[2] * 1e3:5.1f} mm   "
+                          f"{'open  ' if open_ else 'closed'}   {k * k:5d}")
+        labels += ["", "ball colours"]
+        values += ["", "white, red, orange, green, blue (left to right)"]
+        return "\n".join(labels), "\n".join(values)
+
+    def decorate(scn):
+        for x, name, (*_, open_) in zip(xs, names, table):
+            viz.add_geom(scn, mujoco.mjtGeom.mjGEOM_SPHERE, [0.006] * 3,
+                         HOLE + [x, 0, 0],
+                         (0.1, 0.9, 0.1, 1) if open_ else (0.95, 0.1, 0.1, 1))
+            viz.add_label(scn, [x - 0.03, -0.07, 0.0], name)
+
+    per_frame = 4
+    frame_dt = per_frame * m.opt.timestep / 0.5          # half speed
+    reset()
+    with mujoco.viewer.launch_passive(m, d, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 0.75, -30, 90
+        v.cam.lookat[:] = [0, 0, 0.04]
+        with v.lock():
+            v.opt.geomgroup[2] = 0                # hide the visual meshes
+            v.opt.geomgroup[3] = 1                # show the CoACD pieces
+            v.opt.flags[mujoco.mjtVisFlag.mjVIS_CONVEXHULL] = True
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                with v.lock():
+                    reset()
+            for _ in range(keys.ticks(per_frame)):
+                tick()
+            with v.lock():
+                v.user_scn.ngeom = 0
+                decorate(v.user_scn)
+            v.sync()
+            # Overlays OUTSIDE v.lock() (inside, the viewer freezes).
+            viz.show_overlays(v, [
+                (viz.FONT, viz.GRID.mjGRID_TOPLEFT, *panel()),
+                (viz.FONT, viz.GRID.mjGRID_BOTTOMLEFT,
+                 *viz.help_panel(keys, 0.5, reset_text="drop again",
+                                 extra=[("time", f"{d.time:.3f} s"),
+                                        ("handle marker", "green open, "
+                                         "red closed (pieces see-through)"),
+                                        ("keys 2 / 3", "visual mesh / pieces "
+                                         "on or off")])),
+            ], [fig])
+            viz.pace(frame_start, frame_dt)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and files only, no window")
+    args = parser.parse_args()
+    table = main()
+    if not args.no_window:
+        print("\nOpening the viewer: the threshold sweep side by side.")
+        show_viewer(table)

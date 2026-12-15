@@ -51,3 +51,16 @@ def load_policy(path):
     # deterministic=True: use the mean action, no exploration noise.
     policy = make_policy(saved["params"], deterministic=True)
     return jax.jit(lambda obs, key: policy(obs, key)[0]), saved
+
+
+def describe_policy(name):
+    """Short text for the viewer panels: where the policy comes from."""
+    if name in ("random", "zero"):
+        return {"random": "random actions (falls)",
+                "zero": "zero actions (stands still)"}[name]
+    p = Path(name)
+    if "smoke" in p.stem:
+        return f"--smoke run: {p.name} (does NOT walk)"
+    if p.parent.name == "policies":
+        return f"trained (committed): policies/{p.name}"
+    return f"trained: {p.parent.name}/{p.name}"

@@ -11,8 +11,8 @@ It saves:
 
   outputs/ppo_reach_<name>.zip          the trained policy (load with PPO.load)
   outputs/vecnormalize_<name>.pkl       the observation normalizer it needs
-  outputs/runs/<name>_1/                TensorBoard logs (tensorboard --logdir outputs/runs)
-  outputs/log_<name>/progress.csv       the same curves as a CSV file
+  outputs/log_<name>/                   TensorBoard events (tensorboard --logdir outputs)
+                                        and the same curves as progress.csv
   outputs/curves_<name>.png             the four curves of slide 20
 
 Two policies are needed for the slide 21 demo:
@@ -21,11 +21,18 @@ Two policies are needed for the slide 21 demo:
                           delay, noise, pushes; see reach_env.py)
 
 The default 3 M steps took about 7 minutes on a 24-thread desktop CPU.
+Training runs without any window (rendering would only slow it down). When it
+is done, two windows open:
+  1. Matplotlib: the four learning curves of slide 20.
+  2. MuJoCo viewer: the trained policy reaching for new goals, with a
+     success counter and the distance plot (as in 08_evaluate.py).
 
 Run:   python 06_train_reach.py                          (fixed simulator)
        python 06_train_reach.py --randomize --name dr    (domain randomization)
        python 06_train_reach.py --timesteps 10_000_000   (longer, better policy)
-       python 06_train_reach.py --show                   (open the plot at the end)
+       python 06_train_reach.py --no-window              (no windows at the end)
+       python 06_train_reach.py --watch --name fixed     (no training: open the
+                                                          windows for a saved run)
 """
 
 import argparse
@@ -81,8 +88,9 @@ def plot_curves(csv_path: Path, png_path: Path, title: str, show: bool,
         axes[1, 1].set_yscale("log")
     fig.suptitle(title)
     fig.tight_layout()
-    fig.savefig(png_path, dpi=120)
-    print(f"Saved {png_path}")
+    if png_path is not None:
+        fig.savefig(png_path, dpi=120)
+        print(f"Saved {png_path}")
     if show:
         plt.show()
 
@@ -98,12 +106,21 @@ def main():
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", default="cpu",
                         help="cpu is faster than cuda for these small MLPs (see 10_throughput.py)")
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="no windows at the end (curves are still saved)")
+    parser.add_argument("--watch", action="store_true",
+                        help="skip training: show the curves and the policy of a saved run")
+    parser.add_argument("--show", action="store_true",
+                        help="(old flag, ignored: windows open unless --no-window)")
     args = parser.parse_args()
-    if not args.show:
+    if args.no_window:
         matplotlib.use("Agg")
     name = args.name or ("dr" if args.randomize else "fixed")
     timesteps = int(args.timesteps)
+    show = not args.no_window
+    if args.watch:
+        watch(name, show)
+        return
 
     # ----------------------------------------------------------------------
     # Slide 19: make_vec_env + PPO("MlpPolicy", ...) + learn + save
@@ -120,7 +137,6 @@ def main():
 
     model = PPO(
         "MlpPolicy", env, verbose=1, seed=args.seed, device=args.device,
-        tensorboard_log=str(OUT / "runs"),
         # Defaults, except two settings that make each update cheaper:
         n_steps=1024,     # 1024 steps x 16 envs = 16384 samples per update
         batch_size=256,   # default 64 -> 4x fewer gradient steps per update
@@ -147,15 +163,42 @@ def main():
     print(f"success rate (reached 1 cm): first {succ[0]:.2f} -> last {succ[-1]:.2f}")
     print(f"Saved {path}.zip")
 
+    if show:
+        print("Close the plot to watch the trained policy in the viewer.")
     plot_curves(log_dir / "progress.csv", OUT / f"curves_{name}.png",
                 f"PPO on ReachEnv ({name}), {timesteps:,} steps, {minutes:.1f} min",
-                args.show)
+                show)
 
     # Slide 19: load the saved policy and query it. load_policy (reach_env.py)
     # is PPO.load plus the saved observation normalizer.
     policy = load_policy(path.with_suffix(".zip"))
     obs, _ = make_reach_env().reset(seed=123)
     print(f"PPO.load + predict(deterministic=True): action = {np.round(policy(obs), 2)}")
+    if show:
+        play_policy(name, policy, args.randomize)
+
+
+def play_policy(name, policy, randomize):
+    """The trained policy in the viewer (after training, never during it)."""
+    from viz import play_reach
+
+    print("Opening the viewer: the trained policy on new goals (close it to end).")
+    play_reach([(name, policy)], seed0=40_000,
+               title=f"ppo_reach_{name}: trained "
+                     f"{'with' if randomize else 'without'} randomization")
+
+
+def watch(name, show):
+    """--watch: the windows of a finished run, without training again."""
+    path = OUT / f"ppo_reach_{name}.zip"
+    csv_path = OUT / f"log_{name}" / "progress.csv"
+    if not path.exists():
+        raise SystemExit(f"{path} not found: train it first (see Run: above)")
+    if csv_path.exists():
+        plot_curves(csv_path, None, f"PPO on ReachEnv ({name})", show)
+    policy = load_policy(path)
+    if show:
+        play_policy(name, policy, randomize=name.startswith("dr"))
 
 
 if __name__ == "__main__":

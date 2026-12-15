@@ -7,22 +7,37 @@ hand of the (torque-controlled) Panda, put a few objects in front of it, and
   3. render a short wrist-camera video at 30 Hz while the arm turns,
      and compare the cost of one render with one physics step.
 
+Then a MuJoCo viewer replays the 3 s run at 30 Hz with the wrist camera's
+RGB and depth images inside the window (right) and the camera's optical
+axis as a red line; the panel compares the centre depth pixel with mj_ray
+for every frame. Then the RGB/depth figure opens in matplotlib.
+Space pauses, Right arrow steps one camera frame, Backspace restarts.
+
 Run:   python 06_cameras.py              (writes PNGs and an MP4 to outputs/)
-Linux server without a display:  MUJOCO_GL=egl python 06_cameras.py
+       python 06_cameras.py --no-window  (files only, no windows)
+Linux server without a display:  MUJOCO_GL=egl python 06_cameras.py --no-window
+macOS: mjpython 06_cameras.py
 """
 
+import argparse
 import shutil
 import time
 from pathlib import Path
 
 import matplotlib
 
-matplotlib.use("Agg")
+parser = argparse.ArgumentParser()
+parser.add_argument("--no-window", action="store_true",
+                    help="write the files only, no windows")
+args = parser.parse_args()
+if args.no_window:
+    matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import mediapy as media
 import mujoco
 import numpy as np
 
+import live_view as lv
 from panda_torque import Q_HOME, panda_torque_spec
 
 # mediapy writes videos with ffmpeg; use the bundled copy if it is not on PATH.
@@ -115,6 +130,7 @@ print(f"Saved {OUT / 'wrist_cam_rgb_depth.png'}")
 # --------------------------------------------------------------------------
 fps, T = 30, 3.0
 frames = []
+frame_qpos = []                               # the arm pose of each frame (viewer)
 t_phys = t_render = 0.0
 mujoco.mj_resetData(m, d)
 d.qpos[:7] = q_view
@@ -131,6 +147,7 @@ while d.time < T:
         renderer.update_scene(d, camera="wrist_cam")
         frames.append(renderer.render())
         t_render += time.perf_counter() - t1
+        frame_qpos.append(d.qpos.copy())
 renderer.close()
 
 video = OUT / "wrist_cam.mp4"
@@ -142,3 +159,83 @@ print(f"one physics step + control: {1e6 * t_phys / n_steps:7.1f} us")
 print(f"one 640x480 render:         {1e6 * t_render / len(frames):7.1f} us "
       f"(~{t_render / len(frames) / (t_phys / n_steps):.0f}x a step; "
       "timings are noisy, other jobs share this machine)")
+
+
+# ==========================================================================
+# Windows: replay with the camera images inside the viewer, then the figure
+# ==========================================================================
+def depth_to_rgb(depth_img, near=0.25, far=0.40):
+    """Colour-map a depth image [m] with viridis (dark = near, yellow = far)."""
+    x = np.clip((depth_img - near) / (far - near), 0, 1)
+    return (plt.get_cmap("viridis")(x)[..., :3] * 255).astype(np.uint8)
+
+
+def show_viewer():
+    # Depth images for the replay (rendered after the timing above, so they
+    # do not change the measured cost), and the mj_ray check for every frame.
+    r = mujoco.Renderer(m, height=240, width=320)
+    r.enable_depth_rendering()
+    depth_frames, checks = [], []
+    dd = mujoco.MjData(m)
+    for q in frame_qpos:
+        dd.qpos[:] = q
+        mujoco.mj_forward(m, dd)
+        r.update_scene(dd, camera="wrist_cam")
+        dep = r.render()
+        depth_frames.append(depth_to_rgb(dep))
+        p0 = dd.cam_xpos[cam_id].copy()
+        ax = -dd.cam_xmat[cam_id].reshape(3, 3)[:, 2]
+        dist = mujoco.mj_ray(m, dd, p0, ax, visible, 1, -1, geomid)
+        checks.append((dep[120, 160], dist))
+    r.close()
+
+    st = {"i": 0}
+
+    def show_frame():
+        d.qpos[:] = frame_qpos[st["i"]]
+        d.qvel[:] = 0
+        mujoco.mj_forward(m, d)
+
+    def reset():
+        st["i"] = 0
+        show_frame()
+
+    def tick():
+        if st["i"] < len(frames) - 1:
+            st["i"] += 1
+        show_frame()
+
+    def draw(scn):
+        p0 = d.cam_xpos[cam_id]
+        ax = -d.cam_xmat[cam_id].reshape(3, 3)[:, 2]
+        lv.add_segment(scn, p0, p0 + checks[st["i"]][1] * ax, (0.9, 0.1, 0.1, 1), 0.003)
+        lv.add_label(scn, p0 + [0, 0, 0.08], "wrist_cam")
+
+    def panel():
+        i = st["i"]
+        dep, ray_d = checks[i]
+        left = ["frame", "camera time", "centre depth pixel", "mj_ray distance",
+                "one 640x480 render", "one physics step"]
+        right = [f"{i + 1} / {len(frames)}", f"{i / fps:.3f} s",
+                 f"{dep:.4f} m (320x240 depth image)", f"{ray_d:.4f} m",
+                 f"{1e6 * t_render / len(frames):.0f} us",
+                 f"{1e6 * t_phys / n_steps:.1f} us"]
+        return [(lv.GRID.mjGRID_TOPLEFT, "\n".join(left), "\n".join(right)),
+                (lv.GRID.mjGRID_TOPRIGHT, "wrist_cam RGB\nbelow: depth",
+                 "\n0.25 m dark .. 0.40 m yellow")]
+
+    def camera(cam):
+        cam.distance, cam.elevation, cam.azimuth = 2.0, -25, 150
+        cam.lookat[:] = [0.45, 0.0, 0.35]
+
+    lv.run(m, d, tick=tick, reset=reset, sim_dt=1 / fps, speed=1.0,
+           draw=draw, panels=panel, camera=camera,
+           plots=lambda: [(depth_frames[st["i"]], 1 / 3), (frames[st["i"]], 1 / 3)],
+           finished=lambda: st["i"] >= len(frames) - 1,
+           step_label="+1 camera frame (when paused)")
+
+
+if not args.no_window:
+    print("\nOpening the viewer: close it to see the RGB / depth figure.")
+    show_viewer()
+    plt.show()

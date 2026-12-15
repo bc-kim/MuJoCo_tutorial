@@ -10,8 +10,14 @@ slip over 5 s for:
 
 Part 1 also loads the slide-19 MJCF snippet and prints what MuJoCo parsed.
 
-Run:   python 10_friction_cones.py           (saves a plot to outputs/)
-       python 10_friction_cones.py --show    (also opens the plot window)
+After the terminal output, a viewer runs the six grasps side by side (the
+table and the stack are hidden), with contact points and forces, a live slip
+plot and the slip of each cylinder in the panel. Close it to see the plot
+window (also saved to outputs/).
+
+Run:   python 10_friction_cones.py
+       python 10_friction_cones.py --no-window   (terminal output only)
+macOS: mjpython 10_friction_cones.py
 """
 
 import argparse
@@ -97,9 +103,14 @@ def slide19(m):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output only, no windows")
+    parser.add_argument("--speed", type=float, default=1.0,
+                        help="playback speed in the viewer (1 = real time)")
+    parser.add_argument("--show", action="store_true",
+                        help=argparse.SUPPRESS)   # old flag: windows are default
     args = parser.parse_args()
-    if not args.show:
+    if args.no_window:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -145,8 +156,88 @@ def main():
     png = OUT / "grasp_creep.png"
     fig.savefig(png, dpi=120)
     print(f"\nSaved {png}")
-    if args.show:
+    if not args.no_window:
+        print("\nOpening the viewer: close it to see the plot.")
+        show_viewer(cases, args.speed)
         plt.show()
+
+
+# ==========================================================================
+# Viewer: the six grasps side by side
+# ==========================================================================
+COLORS = [(0.9, 0.3, 0.3), (0.9, 0.6, 0.2), (0.9, 0.9, 0.3), (0.3, 0.8, 0.3),
+          (0.3, 0.6, 1.0), (0.8, 0.4, 0.9)]
+T_END = 5.0
+
+
+def show_viewer(cases, speed):
+    import viewer_tools as vt
+
+    worlds = []
+    for i, ((label, setup), rgb) in enumerate(zip(cases, COLORS)):
+        mw = mujoco.MjModel.from_xml_path(str(HERE / "demo_scene.xml"))
+        setup(mw)
+        # Only the gripper and the cylinder matter here: hide the table and
+        # the stack (geom group 5 is not drawn). They still simulate.
+        for name in ["table", "box1", "box2", "box3"]:
+            mw.geom_group[mw.geom(name).id] = 5
+        mw.geom_rgba[mw.geom("cylinder").id, :3] = rgb
+        w = vt.World(mw, label, offset=(0, 0.32 * (i - 2.5), 0),
+                     key=mw.key("grasp").id, hide_planes=True)
+        worlds.append(w)
+    stage = vt.stage_model(size=(1.0, 1.5), center=(0.7, 0))
+    ds = mujoco.MjData(stage)
+    clock = {"t": 0.0}
+    fig = vt.make_figure("cylinder slip [mm]", [0, T_END], [0, 60],
+                         [(w.name, COLORS[i]) for i, w in enumerate(worlds)],
+                         yformat="%.0f")
+
+    def slip(w):
+        return (0.7 - w.d.body("cylinder").xpos[2]) * 1000
+
+    def reset():
+        for w in worlds:
+            w.reset()
+        clock["t"] = 0.0
+        vt.clear_figure(fig)
+
+    def advance(dt):
+        if clock["t"] >= T_END:
+            return
+        clock["t"] = min(clock["t"] + dt, T_END)
+        for i, w in enumerate(worlds):
+            w.advance_to(clock["t"])
+            vt.add_point(fig, i, w.t, slip(w))
+
+    def draw(scn, opt, pert):
+        for i, w in enumerate(worlds):
+            start = scn.ngeom
+            w.draw(scn, opt, pert)
+            for g in range(start, scn.ngeom):   # hide the hidden stack's contacts
+                geom = scn.geoms[g]
+                if geom.category == mujoco.mjtCatBit.mjCAT_DECOR and geom.pos[0] < 0.4:
+                    geom.rgba[3] = 0
+            p = w.d.body("cylinder").xpos
+            vt.add_label(scn, [p[0], p[1] - 0.05, 0.53 - 0.05 * (i % 2)],
+                         f"{i + 1}: {slip(w):.2f} mm")
+
+    def panel():
+        left = [f"t = {clock['t']:.2f} s of {T_END:g}"]
+        right = ["slip"]
+        for i, w in enumerate(worlds):
+            left.append(f"{i + 1}: {w.name}")
+            right.append(f"{slip(w):6.2f} mm")
+        return "\n".join(left), "\n".join(right)
+
+    vt.run_viewer(stage, ds, advance=advance, reset=reset,
+                  single=lambda: advance(0.002), draw=draw,
+                  panels=lambda: [(vt.GRID.mjGRID_TOPLEFT, *panel())],
+                  figures=lambda: [fig],
+                  cam=dict(distance=1.9, elevation=-8, azimuth=180,
+                           lookat=[0.7, 0, 0.62]),
+                  contacts=True, speed=speed, single_help="+2 ms (when paused)",
+                  status=lambda: "finished: Backspace to replay"
+                  if clock["t"] >= T_END else None)
 
 
 if __name__ == "__main__":

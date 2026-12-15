@@ -9,8 +9,18 @@ Part 2 compares a 20 ms *lag* (the filter) with a 20 ms *delay* (a buffer of
 past commands in Python) inside the same PD loop: they look alike on a step
 plot but not in closed loop.
 
-Run:   python 03_actuator_dynamics.py           (saves a plot to outputs/)
-       python 03_actuator_dynamics.py --show
+After the terminal output a MuJoCo viewer runs the three PD loops of part 2
+side by side in slow motion (seen from above; gold ghosts: target 0.5 rad):
+  red  ideal motor     blue  20 ms lag (filter)     green  20 ms delay
+The panel shows the filter state d.act next to ctrl, and the delayed command
+next to the current one; the plots show q, and command vs applied torque.
+Then the matplotlib plot opens. Space pauses, Right arrow steps 2 ms,
+Backspace restarts.
+
+Run:   python 03_actuator_dynamics.py               (viewer, then the plot)
+       python 03_actuator_dynamics.py --speed 0.1   (slower; default 0.25x)
+       python 03_actuator_dynamics.py --no-window   (terminal + saved plot only)
+macOS: mjpython 03_actuator_dynamics.py
 """
 
 import argparse
@@ -20,6 +30,8 @@ from pathlib import Path
 import matplotlib
 import mujoco
 import numpy as np
+
+import live_view as lv
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -89,8 +101,14 @@ def pd_loop(m, mode, kp, kd, t_end=1.5, q_target=0.5):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and saved plot only")
+    parser.add_argument("--speed", type=float, default=0.25,
+                        help="playback speed in the viewer (1 = real time)")
+    parser.add_argument("--show", action="store_true",
+                        help=argparse.SUPPRESS)   # old flag: windows are the default now
     args = parser.parse_args()
+    args.show = not args.no_window
     if not args.show:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -158,7 +176,109 @@ def main():
     fig.savefig(png, dpi=120)
     print(f"\nSaved {png}")
     if args.show:
+        print("\nOpening the viewer: close it to see the plot.")
+        show_viewer(args.speed, kp, kd)
         plt.show()
+
+
+# ==========================================================================
+# Viewer: ideal, lag and delay PD loops side by side
+# ==========================================================================
+T_VIEW, Q_TARGET = 1.5, 0.5
+# Display only: a light, a floor below the link (no contact), a thicker link.
+SCENE = """<light pos="1.3 -1 3" dir="0 0.3 -1" directional="true"/>
+      <geom type="plane" size="2.2 1.2 0.1" pos="1.3 0 -0.3" rgba="0.85 0.85 0.85 1"
+            contype="0" conaffinity="0"/>"""
+
+
+def show_viewer(speed, kp, kd):
+    m = mujoco.MjModel.from_xml_string(XML.replace("<worldbody>",
+                                                   "<worldbody>" + SCENE))
+    m.geom_size[m.ngeom - 1, 0] = 0.03
+    m.geom_rgba[m.ngeom - 1, :3] = lv.COLORS[0]     # world 0 (ideal) is red
+    h = m.opt.timestep
+    n_delay = int(round(TAU / h))
+    modes = [("ideal", "ideal motor"), ("lag", "20 ms lag"), ("delay", "20 ms delay")]
+    worlds = [dict(mode=mode, name=name, d=mujoco.MjData(m), rgb=lv.COLORS[k],
+                   x=np.array([1.3 * k, 0.0, 0.0]), u=0.0, buf=None,
+                   unstable=None)
+              for k, (mode, name) in enumerate(modes)]
+    f_q = lv.make_figure("q [rad], colours as links", [0, T_VIEW], [-1, 2],
+                         [(w["name"], w["rgb"]) for w in worlds])
+    f_lag = lv.make_figure("lag: torque [N*m]", [0, T_VIEW], [-150, 150],
+                           [("commanded 100 ctrl", (0.7, 0.7, 0.7)),
+                            ("applied 100 act", lv.COLORS[1])], yformat="%.0f")
+    f_del = lv.make_figure("delay: torque [N*m]", [0, T_VIEW], [-150, 150],
+                           [("commanded now", (0.7, 0.7, 0.7)),
+                            ("applied (20 ms old)", lv.COLORS[2])], yformat="%.0f")
+
+    def reset():
+        for w in worlds:
+            mujoco.mj_resetData(m, w["d"])
+            mujoco.mj_forward(m, w["d"])
+            w["buf"] = deque([0.0] * n_delay)
+            w["u"], w["unstable"] = 0.0, None
+        lv.clear(f_q, f_lag, f_del)
+
+    def tick():
+        for w in worlds:                     # the same law as pd_loop()
+            d = w["d"]
+            u = (kp * (Q_TARGET - d.qpos[0]) - kd * d.qvel[0]) / 100.0
+            d.ctrl[:] = 0
+            if w["mode"] == "delay":
+                w["buf"].append(u)
+                d.ctrl[m.actuator("ideal").id] = w["buf"].popleft()
+            else:
+                d.ctrl[m.actuator(w["mode"]).id] = u
+            w["u"] = u
+            mujoco.mj_step(m, d)
+            if w["unstable"] is None and abs(d.qpos[0]) > 3:
+                w["unstable"] = d.time
+        t = worlds[0]["d"].time
+        if round(t / h) % 2 == 0:
+            for i, w in enumerate(worlds):
+                lv.add_point(f_q, i, t, np.clip(w["d"].qpos[0], -1, 2))
+            lag, dl = worlds[1], worlds[2]
+            lv.add_point(f_lag, 0, t, np.clip(100 * lag["u"], -150, 150))
+            lv.add_point(f_lag, 1, t, np.clip(lag["d"].actuator_force[1], -150, 150))
+            lv.add_point(f_del, 0, t, np.clip(100 * dl["u"], -150, 150))
+            lv.add_point(f_del, 1, t, np.clip(dl["d"].qfrc_actuator[0], -150, 150))
+
+    def draw(scn):
+        gold = (1.0, 0.8, 0.2, 0.35)
+        tip = 0.5 * np.array([np.cos(Q_TARGET), np.sin(Q_TARGET), 0])
+        for k, w in enumerate(worlds):
+            if k > 0:
+                lv.add_world(scn, m, w["d"], mujoco.MjvOption(),
+                             mujoco.MjvPerturb(), offset=w["x"], rgba=w["rgb"])
+            lv.add_sphere(scn, w["x"], 0.05, (0.3, 0.3, 0.3, 1))      # the hub
+            lv.add_segment(scn, w["x"], w["x"] + tip, gold, 0.035)
+            label = w["name"] + ("  UNSTABLE" if w["unstable"] else "")
+            lv.add_label(scn, w["x"] + [-0.3, -0.7, 0], label)
+
+    def panel():
+        d0 = worlds[0]["d"]
+        lag, dl = worlds[1], worlds[2]
+        labels = [f"t = {d0.time:.3f} s", *[w["name"] for w in worlds], "",
+                  "lag: ctrl -> d.act", "delay: u now -> u applied"]
+        values = ["q [rad]   applied torque [N*m]"]
+        for w in worlds:
+            values.append(f"{w['d'].qpos[0]:+9.3f}   {w['d'].qfrc_actuator[0]:+9.1f}")
+        values += ["",
+                   f"{lag['d'].ctrl[1]:+7.3f} -> {lag['d'].act[m.actuator('lag').actadr[0]]:+7.3f}"
+                   "   (a' = (ctrl - a) / tau, force = 100 a)",
+                   f"{dl['u']:+7.3f} -> {dl['d'].ctrl[2]:+7.3f}"
+                   "   (a buffer of 10 past commands)"]
+        return [(lv.GRID.mjGRID_TOPLEFT, "\n".join(labels), "\n".join(values))]
+
+    def camera(cam):
+        cam.distance, cam.elevation, cam.azimuth = 4.2, -55, 90
+        cam.lookat[:] = [1.8, 0.4, 0.0]
+
+    lv.run(m, worlds[0]["d"], tick=tick, reset=reset, sim_dt=h, speed=speed,
+           draw=draw, panels=panel, plots=lambda: [f_del, f_lag, f_q],
+           camera=camera,
+           finished=lambda: worlds[0]["d"].time >= T_VIEW - 1e-9)
 
 
 if __name__ == "__main__":

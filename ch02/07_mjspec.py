@@ -7,15 +7,29 @@
   5. Attach: mount the Robotiq 2F-85 gripper on the UR5e, with a name prefix
   6. Design: search over link lengths and evaluate each design in simulation
 
+Then a MuJoCo viewer shows every result in one scene, left to right:
+    random terrain (generate) | 7-link arm from a loop, swinging |
+    UR5e + 2F-85 (attach), gripper opening and closing |
+    best design from the search, alternating its two reach targets |
+    a randomized object: a new shape, size and density every 2 s
+A plot shows the design search (shoulder torque vs l1), panels the numbers.
+Space pauses, Right arrow steps once while paused, Backspace restarts.
+
 Run:   python 07_mjspec.py        (writes outputs/*.xml and outputs/mjspec.png)
+       python 07_mjspec.py --no-window   (terminal and files only)
+macOS: mjpython 07_mjspec.py      (the viewer needs mjpython)
 """
 
+import argparse
+import time
 from pathlib import Path
 
 import mediapy
 import mujoco
 import numpy as np
 from robot_descriptions import robotiq_2f85_mj_description, ur5e_mj_description
+
+import viz
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -198,6 +212,7 @@ def reach(m, d, l1, l2, x):
 
 
 results = []
+all_designs = []                     # (l1, torque, feasible) for the plot
 for l1 in np.arange(0.10, 0.51, 0.05):
     l2 = 0.6 - l1
     m = build(l1, l2)
@@ -205,6 +220,7 @@ for l1 in np.arange(0.10, 0.51, 0.05):
     near_ok = reach(m, d, l1, l2, 0.15) < 1e-6
     reach(m, d, l1, l2, 0.55)
     torque = abs(d.qfrc_bias[0])     # static torque = gravity in qfrc_bias
+    all_designs.append((l1, torque, near_ok))
     if near_ok:
         results.append((torque, l1))
     print(f"l1 = {l1:.2f} m, l2 = {l2:.2f} m: shoulder torque {torque:6.3f}"
@@ -230,3 +246,151 @@ with mujoco.Renderer(m, 400, 400) as r:
 png = OUT / "mjspec.png"
 mediapy.write_image(png, np.concatenate([img_arm, img_ur5e], axis=1))
 print(f"\nSaved {png} (left: 7-link arm from a loop, right: UR5e + 2F-85)")
+
+
+# ==========================================================================
+# Window: everything built above, in one scene
+# ==========================================================================
+EPISODE = 2.0                   # seconds per randomized object
+UR5E_HOME = [-1.5708, -1.5708, 1.5708, -1.5708, -1.5708, 0]
+X = dict(terrain=-2.3, chain=-1.2, ur5e=0.0, design=0.8, obj=1.8)  # x [m]
+
+
+def show_viewer():
+    import mujoco.viewer
+
+    # The viewer draws its own model with that model's meshes, so the one
+    # model with meshes (UR5e + 2F-85) is the viewer's model. The others are
+    # made of primitives and are added to the scene each frame (user_scn).
+    ur5e.worldbody.add_light(pos=[0, 0, 4], dir=[0, 0, -1])
+    ur5e.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE,
+                            size=[3.4, 1.4, 0.1], rgba=[0.85, 0.85, 0.85, 1])
+    m_ur = ur5e.compile()
+    d_ur = mujoco.MjData(m_ur)
+    keys = viz.Keys()
+    rng_w = np.random.default_rng(1)
+
+    m_terrain = terrain.compile()
+    d_terrain = mujoco.MjData(m_terrain)
+    mujoco.mj_forward(m_terrain, d_terrain)
+    m_chain = n_link_arm(7).compile()
+    d_chain = mujoco.MjData(m_chain)
+    l1_best = best[1]
+    m_design = build(l1_best, 0.6 - l1_best)
+    d_design = mujoco.MjData(m_design)
+    w = dict(obj_m=None, obj_d=None, episode=-1, info="", reach=0.55)
+
+    # design search plot: x = l1, y = shoulder torque
+    fig = viz.make_figure("design search: shoulder torque [N m]", [0.1, 0.5],
+                          [7, 10], [("reaches 0.15 m", (0.3, 0.8, 0.3)),
+                                    ("cannot", (0.9, 0.3, 0.3)),
+                                    ("cannot", (0.9, 0.3, 0.3))],
+                          xlabel="l1 [m]  (l2 = 0.6 - l1)", grid=(5, 4),
+                          yformat="%.0f")
+    for l1, tq, ok in all_designs:      # red: too short l1 (1), too long (2)
+        viz.add_point(fig, 0 if ok else (1 if l1 < l1_best else 2), l1, tq)
+
+    def new_episode():
+        w["episode"] += 1
+        g = spec.geom("g")
+        g.type = shapes[rng_w.integers(3)]
+        g.size = rng_w.uniform(0.02, 0.06, 3)
+        g.density = rng_w.uniform(300, 3000)
+        w["obj_m"] = spec.compile()                # recompile: new mjModel
+        w["obj_d"] = mujoco.MjData(w["obj_m"])
+        mo = w["obj_m"]
+        w["info"] = (f"{mujoco.mjtGeom(mo.geom_type[1]).name[7:]}, "
+                     f"size {np.array2string(mo.geom_size[1], precision=3)}, "
+                     f"{mo.body('obj').mass[0]:.3f} kg")
+
+    def reset():
+        mujoco.mj_resetData(m_chain, d_chain)
+        d_chain.qpos[:] = 0.0                     # start horizontal
+        mujoco.mj_resetData(m_ur, d_ur)
+        d_ur.qpos[:6] = UR5E_HOME
+        d_ur.ctrl[:6] = UR5E_HOME
+        mujoco.mj_forward(m_ur, d_ur)
+        w["episode"] = -1
+        new_episode()
+
+    def tick():
+        mujoco.mj_step(m_ur, d_ur)
+        t = d_ur.time
+        d_ur.ctrl[6] = 127.5 * (1 - np.cos(2 * np.pi * t / 3))   # 0..255
+        mujoco.mj_step(m_chain, d_chain)
+        if int(t // EPISODE) != w["episode"]:
+            new_episode()
+        mujoco.mj_step(w["obj_m"], w["obj_d"])
+        w["reach"] = 0.55 if int(t // 2) % 2 == 0 else 0.15
+        reach(m_design, d_design, l1_best, 0.6 - l1_best, w["reach"])
+
+    def panel():
+        labels = ["terrain (generate)", "7-link arm (generate)",
+                  "UR5e + 2F-85 (attach)", "", "design (search)",
+                  "object (randomize)"]
+        values = [f"ngeom = {m_terrain.ngeom}, 10 x 10 random blocks",
+                  f"nbody = {m_chain.nbody}, nq = {m_chain.nq}, built in a loop",
+                  f"nq = {m_ur.nq}, nu = {m_ur.nu}, prefix gripper/",
+                  f"gripper ctrl = {d_ur.ctrl[6]:5.1f} (0 open .. 255 closed)",
+                  f"l1 = {l1_best:.2f}, l2 = {0.6 - l1_best:.2f} m, "
+                  f"{best[0]:.2f} N m; reaching {w['reach']:.2f} m",
+                  f"episode {w['episode']}: {w['info']}"]
+        return "\n".join(labels), "\n".join(values)
+
+    def decorate(scn):
+        o = v.opt, v.perturb
+        viz.add_world(scn, m_terrain, d_terrain, *o,
+                      offset=[X["terrain"] - 0.45, -0.45, 0],
+                      cat=mujoco.mjtCatBit.mjCAT_ALL)
+        viz.add_world(scn, m_chain, d_chain, *o,
+                      offset=[X["chain"] - 0.35, 0, 0.35])
+        viz.add_world(scn, m_design, d_design, *o,
+                      offset=[X["design"], 0, 0.1])
+        viz.add_geom(scn, mujoco.mjtGeom.mjGEOM_SPHERE, [0.05] * 3,
+                     [X["design"] + w["reach"], 0, 0.6], (1, 0.8, 0.1, 0.5))
+        viz.add_world(scn, w["obj_m"], w["obj_d"], *o,
+                      offset=[X["obj"], 0, 0])
+        for name, x in X.items():
+            viz.add_label(scn, [x - 0.2, -0.6, 0.0], name)
+
+    per_frame = 8
+    frame_dt = per_frame * m_ur.opt.timestep
+    reset()
+    with mujoco.viewer.launch_passive(m_ur, d_ur, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 4.0, -18, 90
+        v.cam.lookat[:] = [-0.2, 0, 0.35]
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                with v.lock():
+                    reset()
+            for _ in range(keys.ticks(per_frame)):
+                tick()
+            with v.lock():
+                v.user_scn.ngeom = 0
+                decorate(v.user_scn)
+            v.sync()
+            # Overlays OUTSIDE v.lock() (inside, the viewer freezes).
+            viz.show_overlays(v, [
+                (viz.FONT, viz.GRID.mjGRID_TOPLEFT, *panel()),
+                (viz.FONT, viz.GRID.mjGRID_BOTTOMLEFT,
+                 *viz.help_panel(keys, reset_text="start again",
+                                 extra=[("time", f"{d_ur.time:.2f} s"),
+                                        ("yellow ball", "design reach target"),
+                                        ("plot", "green: reaches 0.15 m, "
+                                         "red: cannot")])),
+            ], [fig])
+            viz.pace(frame_start, frame_dt)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and files only, no window")
+    args = parser.parse_args()
+    if not args.no_window:
+        print("\nOpening the viewer: everything built with MjSpec, in one "
+              "scene.")
+        show_viewer()

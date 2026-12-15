@@ -14,8 +14,16 @@ build and step.
 The first run compiles GPU kernels and can take several minutes; later runs
 reuse the cache.
 
-Run:   python 06_genesis_scene.py              (headless, saves a video)
-       python 06_genesis_scene.py --viewer     (also opens the Genesis viewer)
+Windows (skipped with --no-window):
+  1. The Genesis viewer shows part 3 live (paced to real time). Mouse:
+     drag to orbit, right-drag to pan, scroll to zoom; Genesis prints its
+     key bindings in the window.
+  2. After the run, Matplotlib plots what was logged at every step: the
+     lowest, mean and highest cube particle and the height of the hand,
+     i.e. the arm falling onto the soft cube and the cube's squash.
+
+Run:   python 06_genesis_scene.py              (viewer, then the plot)
+       python 06_genesis_scene.py --no-window  (headless: terminal, video, png)
 """
 
 import argparse
@@ -23,6 +31,8 @@ import time
 from pathlib import Path
 
 import genesis as gs
+import matplotlib
+import numpy as np
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -31,9 +41,16 @@ OUT.mkdir(exist_ok=True)
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--viewer", action="store_true", help="open the viewer")
+    parser.add_argument("--no-window", action="store_true",
+                        help="no Genesis viewer and no plot window")
+    parser.add_argument("--viewer", action="store_true",
+                        help=argparse.SUPPRESS)   # old flag: the viewer is now the default
     parser.add_argument("--steps", type=int, default=1000)
     args = parser.parse_args()
+    show = not args.no_window
+    if not show:
+        matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
 
     t0 = time.perf_counter()
     gs.init(backend=gs.gpu, logging_level="warning")
@@ -82,7 +99,10 @@ def main():
         sim_options=gs.options.SimOptions(dt=4e-3, substeps=10),
         mpm_options=gs.options.MPMOptions(lower_bound=(-0.2, -0.5, -0.1),  # was 0.0
                                           upper_bound=(1.0, 0.5, 1.0)),
-        show_viewer=args.viewer)
+        viewer_options=gs.options.ViewerOptions(camera_pos=(1.5, -1.3, 0.9),
+                                                camera_lookat=(0.35, 0.0, 0.25),
+                                                camera_fov=40),
+        show_viewer=show)
     scene.add_entity(gs.morphs.Plane())
     # The Panda MJCF ships inside the genesis package (genesis/assets/xml/...).
     arm = scene.add_entity(gs.morphs.MJCF(file="xml/franka_emika_panda/panda.xml"))
@@ -101,12 +121,21 @@ def main():
           f"arm DOFs = {arm.n_dofs}")
 
     cam.start_recording(save_to_filename=str(OUT / "06_genesis_scene.mp4"), fps=30)
+    log = {"t": [], "zmin": [], "zmean": [], "zmax": [], "hand": []}
     start = time.perf_counter()
     for i in range(args.steps):
         scene.step()
-        if i in (0, 99, 249, args.steps - 1):
-            p = cube.get_particles_pos()            # (n_particles, 3) torch tensor
-            h = arm.get_links_pos()[-3, 2]          # z of the hand link
+        report = i in (0, 99, 249, args.steps - 1)
+        if i % 5 != 4 and not report:               # log every 20 ms for the plot
+            continue
+        p = cube.get_particles_pos()                # (n_particles, 3) torch tensor
+        h = arm.get_links_pos()[-3, 2]              # z of the hand link
+        log["t"].append((i + 1) * 4e-3)
+        log["zmin"].append(float(p[:, 2].min()))
+        log["zmean"].append(float(p[:, 2].mean()))
+        log["zmax"].append(float(p[:, 2].max()))
+        log["hand"].append(float(h))
+        if report:
             print(f"  t = {(i + 1) * 4e-3:5.2f} s: cube particles z = "
                   f"{float(p[:, 2].min()):.3f} ... {float(p[:, 2].max()):.3f} m, "
                   f"hand z = {float(h):.3f} m")
@@ -119,6 +148,26 @@ def main():
     print("  Without position control (07) the Panda collapses under gravity and")
     print("  lands next to / on the soft cube: rigid-MPM coupling in action.")
     print(f"Saved {OUT / '06_genesis_scene.mp4'}")
+    if show:
+        print("(the timing above includes the viewer, paced to real time; "
+              "--no-window for the headless number)")
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4))
+    t = np.array(log["t"])
+    ax1.fill_between(t, log["zmin"], log["zmax"], color="tab:orange", alpha=0.3,
+                     label="cube particles: lowest ... highest")
+    ax1.plot(t, log["zmean"], color="tab:orange", label="cube particles: mean z")
+    ax1.set(xlabel="time [s]", ylabel="z [m]", title="MPM cube (8 cm)")
+    ax1.legend()
+    ax2.plot(t, log["hand"], color="tab:blue")
+    ax2.set(xlabel="time [s]", ylabel="hand link z [m]",
+            title="Uncontrolled Panda: the hand falls")
+    fig.tight_layout()
+    png = OUT / "06_genesis_scene.png"
+    fig.savefig(png, dpi=120)
+    print(f"Saved {png}")
+    if show:
+        plt.show()
 
 
 if __name__ == "__main__":

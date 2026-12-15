@@ -16,8 +16,18 @@ perturbed run only needs a different controller model.
 
 Prints RMS error and peak torque, and saves a plot of |e(t)|.
 
-Run:   python 10_compare_controllers.py          (saves a plot to outputs/)
-       python 10_compare_controllers.py --show
+After the table a MuJoCo viewer runs the four controllers side by side on
+the same reference (white ghosts):
+  red PD, blue PD + gravity, green computed torque, purple computed torque
+  + passive
+F switches slow / fast, M gives the model-based controllers the +10 % mass
+model (both restart). Panel: live error, RMS so far and peak torque; plot:
+log10 |q* - q|. Then the matplotlib plot opens. Space pauses, Right arrow
+steps 2 ms, Backspace restarts.
+
+Run:   python 10_compare_controllers.py               (viewer, then the plot)
+       python 10_compare_controllers.py --no-window   (terminal + saved plot only)
+macOS: mjpython 10_compare_controllers.py
 """
 
 import argparse
@@ -27,6 +37,7 @@ import matplotlib
 import mujoco
 import numpy as np
 
+import live_view as lv
 from panda_torque import Q_HOME, TORQUE_LIMIT, panda_torque_spec
 
 HERE = Path(__file__).parent
@@ -62,6 +73,31 @@ def make_models(mass_scale):
     return plant, ctrl_model
 
 
+def torque(name, mc, dc, d, f, M):
+    """The controller: joint torques for the plant state d at time d.time.
+    mc, dc: the controller's own model and data; M: scratch for mj_fullM."""
+    q_des, qd_des, qdd_des = reference(d.time, f)
+    e, de = q_des - d.qpos, qd_des - d.qvel
+    # The controller's view of the robot: its own model at the measured state.
+    dc.qpos[:], dc.qvel[:] = d.qpos, d.qvel
+    mujoco.mj_forward(mc, dc)
+    if name == "PD":
+        tau = KP * e + KD * de
+    elif name == "PD + gravity":
+        tau = KP * e + KD * de + dc.qfrc_bias
+    elif name.startswith("computed torque"):
+        mujoco.mj_fullM(mc, dc, M)
+        v = qdd_des + KP_CT * e + KD_CT * de
+        tau = M @ v + dc.qfrc_bias                  # slide 16, verbatim
+        if "passive" in name:
+            # qfrc_bias holds gravity + Coriolis only. The Panda joints
+            # also have damping = 1 N*m*s/rad (a passive force), which the
+            # slide formula leaves uncompensated; on the light wrist joints
+            # (M ~ 0.1 kg m^2) that alone causes ~0.01 rad of error.
+            tau -= dc.qfrc_passive
+    return tau, e
+
+
 def simulate(name, f, mass_scale=1.0):
     m, mc = make_models(mass_scale)
     d, dc = mujoco.MjData(m), mujoco.MjData(mc)
@@ -70,25 +106,7 @@ def simulate(name, f, mass_scale=1.0):
     M = np.zeros((m.nv, m.nv))
     ts, errs, taus = [], [], []
     while d.time < T:
-        q_des, qd_des, qdd_des = reference(d.time, f)
-        e, de = q_des - d.qpos, qd_des - d.qvel
-        # The controller's view of the robot: its own model at the measured state.
-        dc.qpos[:], dc.qvel[:] = d.qpos, d.qvel
-        mujoco.mj_forward(mc, dc)
-        if name == "PD":
-            tau = KP * e + KD * de
-        elif name == "PD + gravity":
-            tau = KP * e + KD * de + dc.qfrc_bias
-        elif name.startswith("computed torque"):
-            mujoco.mj_fullM(mc, dc, M)
-            v = qdd_des + KP_CT * e + KD_CT * de
-            tau = M @ v + dc.qfrc_bias                  # slide 16, verbatim
-            if "passive" in name:
-                # qfrc_bias holds gravity + Coriolis only. The Panda joints
-                # also have damping = 1 N*m*s/rad (a passive force), which the
-                # slide formula leaves uncompensated; on the light wrist joints
-                # (M ~ 0.1 kg m^2) that alone causes ~0.01 rad of error.
-                tau -= dc.qfrc_passive
+        tau, e = torque(name, mc, dc, d, f, M)
         d.ctrl[:] = tau                         # clamped to ctrlrange by MuJoCo
         mujoco.mj_step(m, d)
         ts.append(d.time)
@@ -103,8 +121,14 @@ def simulate(name, f, mass_scale=1.0):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and saved plot only")
+    parser.add_argument("--speed", type=float, default=1.0,
+                        help="playback speed in the viewer (1 = real time)")
+    parser.add_argument("--show", action="store_true",
+                        help=argparse.SUPPRESS)   # old flag: windows are the default now
     args = parser.parse_args()
+    args.show = not args.no_window
     if not args.show:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -133,7 +157,113 @@ def main():
     fig.savefig(png, dpi=120)
     print(f"Saved {png}")
     if args.show:
+        print("\nOpening the viewer: close it to see the plot.")
+        show_viewer(args.speed)
         plt.show()
+
+
+# ==========================================================================
+# Viewer: the four controllers side by side
+# ==========================================================================
+NAMES = ["PD", "PD + gravity", "computed torque", "computed torque + passive"]
+KEY_F, KEY_M = 70, 77
+
+
+def show_viewer(speed):
+    m = make_models(1.0)[0]                  # the plant: one model, 4 mjData
+    h = m.opt.timestep
+    M = np.zeros((m.nv, m.nv))
+    st = {"speed": "slow", "scale": 1.0}
+    worlds = []
+    for k, name in enumerate(NAMES):
+        worlds.append(dict(name=name, d=mujoco.MjData(m), off=np.array([0, 0.9 * k, 0]),
+                           rgb=lv.COLORS[[0, 1, 2, 4][k]]))
+    ghost = mujoco.MjData(m)
+    opt, pert = mujoco.MjvOption(), mujoco.MjvPerturb()
+    paint = [i for i in range(m.ngeom) if m.geom_group[i] < 3 and m.geom_bodyid[i] > 0]
+    m.geom_matid[paint] = -1
+    m.geom_rgba[paint] = (*lv.COLORS[0], 1)          # the viewer's own arm: red
+
+    f_e = lv.make_figure("log10 |q* - q| [rad]", [0, T], [-5, 0],
+                         [(w["name"], w["rgb"]) for w in worlds], yformat="%.0f")
+
+    def reset():
+        f = SPEEDS[st["speed"]]
+        q0, qd0, _ = reference(0.0, f)
+        for w in worlds:
+            # model-based controllers get the (maybe heavier) controller model
+            scale = st["scale"] if w["name"] != "PD" else 1.0
+            w["mc"] = make_models(scale)[1]
+            w["dc"] = mujoco.MjData(w["mc"])
+            mujoco.mj_resetData(m, w["d"])
+            w["d"].qpos[:], w["d"].qvel[:] = q0, qd0
+            mujoco.mj_forward(m, w["d"])
+            w["e"], w["e2"], w["peak"] = 0.0, [0.0, 0], np.zeros(7)
+        lv.clear(f_e)
+
+    def tick():
+        f = SPEEDS[st["speed"]]
+        for w in worlds:
+            d = w["d"]
+            if d.time >= T:
+                continue
+            tau, e = torque(w["name"], w["mc"], w["dc"], d, f, M)
+            d.ctrl[:] = tau
+            mujoco.mj_step(m, d)
+            w["e"] = np.linalg.norm(e)
+            w["peak"] = np.maximum(w["peak"], np.abs(d.actuator_force))
+            if d.time > T_SKIP:
+                w["e2"][0] += w["e"] ** 2
+                w["e2"][1] += 1
+        t = worlds[0]["d"].time
+        if round(t / h) % 5 == 0:
+            for i, w in enumerate(worlds):
+                lv.add_point(f_e, i, t, np.log10(max(w["e"], 1e-5)))
+
+    def draw(scn):
+        ghost.qpos[:] = reference(worlds[0]["d"].time, SPEEDS[st["speed"]])[0]
+        mujoco.mj_forward(m, ghost)
+        for k, w in enumerate(worlds):
+            if k > 0:
+                lv.add_world(scn, m, w["d"], opt, pert, offset=w["off"], rgba=w["rgb"])
+            lv.add_world(scn, m, ghost, opt, pert, offset=w["off"],
+                         rgba=(1.0, 1.0, 1.0, 0.3))
+            lv.add_label(scn, w["off"] + [0.45, 0.2, 0.0], w["name"])
+
+    def panel():
+        labels = [f"{st['speed']}: sine at {SPEEDS[st['speed']]} Hz",
+                  "controller model"]
+        values = [f"t = {worlds[0]['d'].time:.2f} s",
+                  "true masses" if st["scale"] == 1.0 else "+10 % mass (not for PD)",
+                  ]
+        labels.append("")
+        values.append("|e| now     RMS (t > 1 s)    peak |tau| j2 / j4 [N*m]")
+        for w in worlds:
+            rms = np.sqrt(w["e2"][0] / w["e2"][1]) if w["e2"][1] else float("nan")
+            labels.append(w["name"])
+            values.append(f"{w['e']:.4f}     {rms:.4f}          "
+                          f"{w['peak'][1]:5.1f} / {w['peak'][3]:4.1f}")
+        labels.append("torque limits")
+        values.append("87 N*m (joints 1-4), 12 N*m (joints 5-7)")
+        return [(lv.GRID.mjGRID_TOPLEFT, "\n".join(labels), "\n".join(values))]
+
+    def toggle_speed():
+        st["speed"] = "fast" if st["speed"] == "slow" else "slow"
+        keys.reset = True
+
+    def toggle_mass():
+        st["scale"] = 1.1 if st["scale"] == 1.0 else 1.0
+        keys.reset = True
+
+    def camera(cam):
+        cam.distance, cam.elevation, cam.azimuth = 3.8, -12, 180
+        cam.lookat[:] = [0.3, 2.0, 0.5]           # arms left of the plot
+
+    keys = lv.Keys({KEY_F: ("F: slow / fast, restart", toggle_speed),
+                    KEY_M: ("M: +10 % mass model, restart", toggle_mass)})
+    lv.run(m, worlds[0]["d"], tick=tick, reset=reset, sim_dt=h, speed=speed,
+           draw=draw, panels=panel, plots=lambda: [f_e], camera=camera, keys=keys,
+           finished=lambda: worlds[0]["d"].time >= T - 1e-9)
 
 
 if __name__ == "__main__":

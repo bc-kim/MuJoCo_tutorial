@@ -2,22 +2,32 @@
 
 Example code for Lecture 7. Each script matches one or more slides.
 
-| Script | Slides | What it shows |
-|---|---|---|
-| `01_jax_basics.py` | 5, 6 | `jit`, `vmap`, `grad` on the pendulum energy; compile once, recompile on a new shape; `x.at[i].set(v)` |
-| `02_mjx_batch_step.py` | 4, 7, 8 | `mjx.put_model`/`put_data`, a batch with randomized `qpos`, `jit(vmap(mjx.step))`, check against CPU MuJoCo; `--impl warp` for MJX's Warp back end |
-| `03_mjx_slowdowns.py` | 9, 18 | Contact slots of the full Menagerie Go1 vs Playground's MJX Go1, recompiling, host copies, one exploding world (detect and reset), memory per world |
-| `04_warp_basics.py` | 10, 11 | MuJoCo Warp from Python: 4,096 humanoids, CUDA graph capture, per-world start states, float32 vs float64 |
-| `05_throughput.py` | 4, 12, 19 | Demo 1: steps/s from 1 to 65,536 Go1s, CPU (1 and 24 threads) vs Warp GPU vs MJX; plot and CSV |
-| `06_playground_rollout.py` | 13, 20 | Playground registry, `Go1JoystickFlatTerrain`, jit'd reset/step rollout with a random, zero or trained policy, video, vmapped batch |
-| `07_train_ppo.py` | 14, 20 | Brax PPO on Go1 joystick with Playground's tuned settings; `--smoke` for a tiny CPU run |
-| `train_go1_colab.ipynb` | 14, 20 | The full Go1 training run on a free Colab GPU (no install); download the policy into `policies/` |
-| `policies/` | 13, 17, 20 | Trained policy committed to the repository; `06` and `09` use it automatically |
-| `08_sysid.py` | 15, 16 | System identification with `least_squares` (slide code), per joint, excitation, 1,024 candidates in parallel |
-| `09_sim_to_sim.py` | 17, 20 | Run the policy in CPU MuJoCo (float64) with full collisions, low friction, pushes and delay; observation check against Playground |
-| `10_warp_torch_ppo.py` | (advanced) | GPU RL on native Windows without JAX: MuJoCo Warp physics + PyTorch PPO, cart-pole balance or `--task swingup`, all on the GPU |
-| `go1.py`, `policy.py` | | Helpers: load the Go1 models, load a saved PPO policy |
-| `warp_env.py` | | Helper for 10: batched cart-pole on MuJoCo Warp seen through zero-copy torch views (obs, reward, GPU resets, CUDA graph) |
+Every script prints its results to the terminal first, then opens a window that shows the same idea
+(a MuJoCo viewer, a matplotlib figure, or both). **`--no-window` skips all windows** (terminal and saved
+files only, e.g. on a server). Training scripts open their windows only after training, so drawing never
+slows the training down.
+
+| Script | Slides | What it shows | Window (skip with `--no-window`) |
+|---|---|---|---|
+| `01_jax_basics.py` | 5, 6 | `jit`, `vmap`, `grad` on the pendulum energy; compile once, recompile on a new shape; `x.at[i].set(v)`; jit vs no jit for batch sizes 1 to 1 M | Matplotlib: time per call (compile vs reuse), jit vs no jit vs NumPy (log-log), `E(q)` and `jax.grad` against `9.81 sin q` |
+| `02_mjx_batch_step.py` | 4, 7, 8 | `mjx.put_model`/`put_data`, a batch with randomized `qpos`, `jit(vmap(mjx.step))`, check against CPU MuJoCo; `--impl warp` for MJX's Warp back end | Viewer: the batch live, 9 robots side by side (their `qpos` copied into CPU `mjData`), gold ghost = CPU float64 robot 0; panel with throughput and the difference, torso-height plot |
+| `03_mjx_slowdowns.py` | 9, 18 | Contact slots of the full Menagerie Go1 vs Playground's MJX Go1, recompiling, host copies, one exploding world (detect and reset), memory per world | Matplotlib: bar charts of A-E (steps/s, compile times, host copies, the NaN world before/after reset, MiB for 4,096 worlds) |
+| `04_warp_basics.py` | 10, 11 | MuJoCo Warp from Python: 4,096 humanoids, CUDA graph capture, per-world start states, float32 vs float64 | Viewer: all worlds stepped on the GPU, 9 drawn side by side, gold ghost = CPU float64 world 0; plots of torso heights and % of all worlds fallen |
+| `05_throughput.py` | 4, 12, 19 | Demo 1: steps/s from 1 to 65,536 Go1s, CPU (1 and 24 threads) vs Warp GPU vs MJX; plot and CSV | Matplotlib: log-log throughput chart with the GPU/CPU crossover and peak marked, speed-up over one CPU thread (`--max-envs 512` for a quick run) |
+| `06_playground_rollout.py` | 13, 20 | Playground registry, `Go1JoystickFlatTerrain`, jit'd reset/step rollout with a random, zero or trained policy, video, vmapped batch | Viewer following the Go1 live: panel with the policy source (trained / smoke / random / zero), command and measured velocity, arrows on the robot, plots of commanded vs measured speed and yaw rate; Up/Down change the command |
+| `07_train_ppo.py` | 14, 20 | Brax PPO on Go1 joystick with Playground's tuned settings; `--smoke` for a tiny CPU run | Matplotlib after training: eval reward vs steps, steps vs wall time (compile time shaded) |
+| `train_go1_colab.ipynb` | 14, 20 | The full Go1 training run on a free Colab GPU (no install); download the policy into `policies/` | |
+| `policies/` | 13, 17, 20 | Trained policy committed to the repository; `06` and `09` use it automatically | |
+| `08_sysid.py` | 15, 16 | System identification with `least_squares` (slide code), per joint, excitation, 1,024 candidates in parallel | Viewer: 4 arms replay the same log side by side ('real', initial guess, one-value fit, per-joint fit) with parameters and live error; then matplotlib: fitted vs 'real' angles (`--no-viewer`: plot only) |
+| `09_sim_to_sim.py` | 17, 20 | Run the policy in CPU MuJoCo (float64) with full collisions, low friction, pushes and delay; observation check against Playground | Viewer: the same policy in the training simulator (MJX, left) and in CPU MuJoCo (orange, right) side by side; keys 1-6 pick the CPU scenario; speed plot vs command, falls per side |
+| `10_warp_torch_ppo.py` | (advanced) | GPU RL on native Windows without JAX: MuJoCo Warp physics + PyTorch PPO, cart-pole balance or `--task swingup`, all on the GPU | After training: viewer with the trained policy on 5 GPU worlds side by side (P pushes the carts), learning curve and pole angles as plots; then the matplotlib learning curve |
+| `go1.py`, `policy.py` | | Helpers: load the Go1 models, load a saved PPO policy | |
+| `vis.py` | | Helper for the windows: viewer keys, panels, live plots, drawing extra worlds into one viewer | |
+| `warp_env.py` | | Helper for 10: batched cart-pole on MuJoCo Warp seen through zero-copy torch views (obs, reward, GPU resets, CUDA graph) | |
+
+Viewer keys (all viewers): **Space** pause / resume, **Right arrow** one step while paused, **Backspace** reset.
+A key-help panel in the bottom-left corner lists them and any script-specific keys. The side UI panels are
+hidden to leave room for the overlays; Tab / Shift+Tab show them. On macOS run viewer scripts with `mjpython`.
 
 Outputs (plots, CSV, videos, policy weights) go to `outputs/`.
 
@@ -47,8 +57,8 @@ Train on a free Colab GPU instead; nothing needs to be installed:
 4. On your PC, Windows included:
 
 ```bash
-uv run python 06_playground_rollout.py   # video of the trained Go1 walking
-uv run python 09_sim_to_sim.py           # the same policy under pushes, low friction and delay
+uv run python 06_playground_rollout.py   # the trained Go1 walking: viewer + video
+uv run python 09_sim_to_sim.py           # the same policy under pushes, low friction, delay (viewer: MJX vs CPU)
 ```
 
 The notebook pins the same versions as `uv.lock` (MuJoCo 4.1.0, playground 0.2.0, brax 0.14.2, JAX 0.12.1),
@@ -65,7 +75,7 @@ brax 0.14.2 and Python 3.12, on Windows 11 with an RTX 5090. With [uv](https://d
 repository root:
 
 ```bash
-uv sync --extra gpu
+uv sync --all-extras
 cd ch07
 uv run python 05_throughput.py
 ```
@@ -82,15 +92,18 @@ python 01_jax_basics.py
 python 02_mjx_batch_step.py                # --impl warp, --batch 4096 on a GPU
 python 03_mjx_slowdowns.py                 # --skip-full skips the slow full model
 python 04_warp_basics.py                   # NVIDIA GPU
-python 05_throughput.py --show             # Demo 1, about 1-2 minutes
+python 05_throughput.py                    # Demo 1, about 1-2 minutes
 python 06_playground_rollout.py            # --policy zero | random | outputs/<...>_params.pkl
 python 07_train_ppo.py --smoke             # Windows / CPU: pipeline check, ~1 minute
 python 07_train_ppo.py                     # Linux GPU: the full 200 M-step run
-python 08_sysid.py --show
-python 09_sim_to_sim.py                    # uses the newest policy in outputs/
+python 08_sysid.py
+python 09_sim_to_sim.py                    # trained policy if present (search order above)
 ```
 
-Linux server without a display: `MUJOCO_GL=egl python 06_playground_rollout.py` (also 09).
+Add `--no-window` to any of them for terminal output and saved files only. The old `--show` flag of
+05, 07, 08 and 10 is still accepted; showing the window is now the default.
+
+Linux server without a display: `MUJOCO_GL=egl python 06_playground_rollout.py --no-window` (also 09).
 
 ## What to look for
 
@@ -129,7 +142,7 @@ them as rough; run twice before quoting.
 steps/s with a CUDA graph (5-10x). World 0 matches CPU MuJoCo to about 1e-6.
 
 **Playground (06, 07)**: the random policy falls within about 1 s; the zero policy stands.
-`--smoke` training (16 envs, 20k steps) takes about 45 s on the CPU and does not learn to walk; it only
+`--smoke` training (16 envs, 20k steps) takes about 1 minute on the CPU and does not learn to walk; it only
 checks the pipeline and saves weights that 06 and 09 can load.
 
 **System identification (08)**: per-joint fit recovers all six values to within 0.1 % (RMS error 1 mrad,
@@ -161,8 +174,9 @@ uv run --all-extras python 10_warp_torch_ppo.py --envs 16384 --iterations 30
 ```
 
 Outputs: `outputs/warp_ppo_<task>.pt` (weights + observation statistics), `_reward.png`, `.mp4` (world 0,
-rendered with CPU MuJoCo from the GPU qpos). Flags: `--envs`, `--iterations`, `--rollout`, `--seed`, `--device`,
-`--show`.
+rendered with CPU MuJoCo from the GPU qpos). After training a viewer shows the trained policy live on 5 of the
+GPU worlds (P pushes the carts), then the learning curve opens. Flags: `--envs`, `--iterations`, `--rollout`,
+`--seed`, `--device`, `--no-window`.
 
 Numbers from the RTX 5090 (other jobs may have been using the machine; run twice before quoting):
 

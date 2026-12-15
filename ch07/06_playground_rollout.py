@@ -17,10 +17,19 @@ Platform: JAX is CPU-only on native Windows, so this runs on the CPU here
 (fine for one robot or a small batch). On Linux/WSL2 with
 `pip install "jax[cuda12]"` (or jax[cuda13]) it runs on the GPU.
 
+After the terminal output (and the saved video) a MuJoCo viewer runs the
+same jit'd env.step live, one control step per frame. The camera follows the
+Go1; a panel shows where the policy comes from (trained / smoke / random /
+zero), the velocity command and the measured velocity; plots compare the
+commanded and measured forward speed and yaw rate. Up/Down arrows change
+the forward command. Space pauses, Right arrow does one control step while
+paused, Backspace resets the robot (a fallen robot is reset automatically).
+
 Run:   python 06_playground_rollout.py                 (trained policy if present)
        python 06_playground_rollout.py --policy random
        python 06_playground_rollout.py --policy zero
        python 06_playground_rollout.py --policy outputs/Go1JoystickFlatTerrain_params.pkl
+       python 06_playground_rollout.py --no-window     (terminal + video only)
 Linux server without a display:  MUJOCO_GL=egl python 06_playground_rollout.py
 """
 
@@ -34,6 +43,8 @@ import jax.numpy as jnp
 import mediapy as media
 import numpy as np
 from mujoco_playground import registry
+
+import vis
 
 # mediapy writes videos with ffmpeg. If ffmpeg is not on PATH (common on
 # Windows), use the copy bundled with the imageio-ffmpeg package.
@@ -60,6 +71,8 @@ def main():
     parser.add_argument("--command", type=float, nargs=3,
                         default=[0.5, 0.0, 0.0],
                         help="velocity command: forward, sideways, yaw rate")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and video only, no viewer")
     args = parser.parse_args()
     print(f"JAX devices: {jax.devices()}")
 
@@ -174,6 +187,119 @@ def main():
           f"min {float(total.min()):.3f}, max {float(total.max()):.3f}; "
           f"robots fallen: {int(states.done.sum())}")
     print("  (No auto-reset here: Brax's training wrapper adds it in 07.)")
+
+    if not args.no_window:
+        print("\nOpening the viewer: the policy live (close it to exit).")
+        show_viewer(env, policy, args.policy, args.command, reset, step)
+
+
+# ==========================================================================
+# Viewer: the same jit'd env.step, live, with the velocity tracking
+# ==========================================================================
+def show_viewer(env, policy, policy_name, command, reset, step):
+    import mujoco.viewer
+
+    from policy import describe_policy
+
+    mjm = env.mj_model
+    d = mujoco.MjData(mjm)
+    torso = mjm.body("trunk").id
+    cmd = list(command)
+
+    def faster():
+        cmd[0] = min(cmd[0] + 0.25, 1.5)
+
+    def slower():
+        cmd[0] = max(cmd[0] - 0.25, -1.0)
+
+    keys = vis.Keys({vis.KEY_UP: faster, vis.KEY_DOWN: slower})
+    fig_v = vis.make_figure("forward speed [m/s]", yrange=[-1.0, 1.6],
+                            lines=[("command", (1.0, 1.0, 1.0)),
+                                   ("measured", (0.3, 0.8, 0.3))])
+    fig_w = vis.make_figure("yaw rate [rad/s]", yrange=[-1.5, 1.5],
+                            lines=[("command", (1.0, 1.0, 1.0)),
+                                   ("measured", (0.95, 0.6, 0.2))])
+    rng_key = jax.random.PRNGKey(2)
+    state = reset(rng_key)
+    t_ep, t_all, falls, ret = 0.0, 0.0, 0, 0.0
+    v_meas = np.zeros(3)
+    t_step = []                               # wall time per env.step
+
+    with mujoco.viewer.launch_passive(mjm, d, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+        v.cam.trackbodyid = torso
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 2.2, -20, 135
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.take_reset():
+                rng_key, k = jax.random.split(rng_key)
+                state = reset(k)
+                t_ep, ret = 0.0, 0.0
+            n = keys.n_steps(1)
+            for _ in range(n):
+                rng_key, k_act = jax.random.split(rng_key)
+                state.info["command"] = jnp.array(cmd)
+                t0 = time.perf_counter()
+                state = step(state, policy(state.obs, k_act))
+                jax.block_until_ready(state.data.qpos)
+                t_step.append(time.perf_counter() - t0)
+                t_ep += env.dt
+                t_all += env.dt
+                ret += float(state.reward)
+                if state.done:                    # fell: start again
+                    falls += 1
+                    rng_key, k = jax.random.split(rng_key)
+                    state = reset(k)
+                    t_ep, ret = 0.0, 0.0
+
+            with v.lock():
+                d.qpos[:] = np.asarray(state.data.qpos)
+                d.qvel[:] = np.asarray(state.data.qvel)
+                mujoco.mj_forward(mjm, d)         # sensors for the panel
+                # body-frame velocity, as the reward measures it
+                v_meas[:2] = d.sensor("local_linvel").data[:2]
+                v_meas[2] = d.sensor("gyro").data[2]
+                # arrows from the torso: commanded (white) and measured
+                # (green) velocity, in the robot's heading frame
+                R = d.xmat[torso].reshape(3, 3)
+                p0 = d.xpos[torso] + [0, 0, 0.18]
+                v.user_scn.ngeom = 0
+                for vel, rgba in ((cmd, (1, 1, 1, 0.8)),
+                                  (v_meas, (0.3, 0.8, 0.3, 0.9))):
+                    vw = R @ [vel[0], vel[1], 0.0]
+                    vw[2] = 0.0
+                    if np.linalg.norm(vw) > 0.02:
+                        vis.add_arrow(v.user_scn, p0, p0 + 0.6 * vw, rgba)
+            if n:
+                vis.add_point(fig_v, 0, t_all, cmd[0])
+                vis.add_point(fig_v, 1, t_all, v_meas[0])
+                vis.add_point(fig_w, 0, t_all, cmd[2])
+                vis.add_point(fig_w, 1, t_all, v_meas[2])
+                for f in (fig_v, fig_w):
+                    vis.scroll_x(f, t_all, 5.0)
+            v.sync()
+
+            ms = 1e3 * np.mean(t_step[-50:]) if t_step else 0.0
+            vis.overlay(v, [
+                (vis.GRID.mjGRID_TOPLEFT,
+                 "policy\ncommand vx, vy, yaw\nmeasured vx, vy, yaw\n"
+                 "torso height\nepisode time\nepisode reward\nfalls\n"
+                 "env.step (jit, 1 robot)",
+                 f"{describe_policy(policy_name)}\n"
+                 f"{cmd[0]:+.2f} m/s, {cmd[1]:+.2f} m/s, {cmd[2]:+.2f} rad/s\n"
+                 f"{v_meas[0]:+.2f} m/s, {v_meas[1]:+.2f} m/s, "
+                 f"{v_meas[2]:+.2f} rad/s\n"
+                 f"{d.qpos[2]:.3f} m\n{t_ep:.2f} s\n{ret:.2f}\n{falls}\n"
+                 f"{ms:.1f} ms on {jax.devices()[0].platform} "
+                 f"(real time needs < {env.dt * 1e3:.0f} ms)"),
+                (vis.GRID.mjGRID_BOTTOMLEFT, *vis.help_panel(
+                    keys, [("Up / Down", "forward command +/- 0.25 m/s"),
+                           ("arrows on robot", "white command, green measured")
+                           ])),
+            ], [fig_v, fig_w])
+            vis.pace(frame_start, env.dt)
 
 
 if __name__ == "__main__":

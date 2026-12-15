@@ -10,9 +10,21 @@ The model in sponge.xml is the slide-6 flexcomp: 6 x 6 x 6 points, 2 cm apart
   4. How small must h be?        Euler time-step sweep, with and without damping
   5. Outputs                     plot of vertex speed vs time, video of the drop
 
-Run:   python 01_sponge_flexcomp.py              (experiments, then the viewer)
-       python 01_sponge_flexcomp.py --headless   (no window)
-       python 01_sponge_flexcomp.py --show       (also open the plot window)
+After the terminal output two windows open:
+  1. MuJoCo viewer, slow motion: the same sponge with three integrators
+     side by side, all started together on a common clock.
+       solid yellow   discrete, h = 2 ms         (the slide: settles)
+       red wireframe  Euler,    h = 2 ms         (blows up in mid-air)
+       blue wireframe Euler,    h = 0.1 ms       (stable, keeps buzzing)
+     A panel shows height, compression, contacts and vertex speed of each;
+     live plots show the compression and log10 of the vertex speed.
+     Space pauses, Right arrow steps one frame while paused, Backspace
+     drops the cubes again. Ctrl + right-drag on the yellow cube pokes it.
+  2. Matplotlib: the stability plot (also saved to outputs/).
+
+Run:   python 01_sponge_flexcomp.py               (experiments, then windows)
+       python 01_sponge_flexcomp.py --speed 1     (viewer in real time)
+       python 01_sponge_flexcomp.py --no-window   (terminal and files only)
 """
 
 import argparse
@@ -25,6 +37,8 @@ import mediapy as media
 import mujoco
 import mujoco.viewer
 import numpy as np
+
+import viewer_helpers as vh
 
 # mediapy needs ffmpeg; on Windows use the copy bundled with imageio-ffmpeg.
 if shutil.which("ffmpeg") is None:
@@ -81,10 +95,15 @@ def run(m, t_end, record=False):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--headless", action="store_true", help="no viewer")
-    parser.add_argument("--show", action="store_true", help="open the plot")
+    parser.add_argument("--no-window", action="store_true",
+                        help="terminal output and saved files only")
+    parser.add_argument("--headless", action="store_true",
+                        help=argparse.SUPPRESS)          # old name of --no-window
+    parser.add_argument("--speed", type=float, default=0.25,
+                        help="playback speed in the viewer (1 = real time)")
     args = parser.parse_args()
-    if not args.show:
+    show = not (args.no_window or args.headless)
+    if not show:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -194,23 +213,166 @@ def main():
     video = OUT / "01_sponge_drop.mp4"
     media.write_video(str(video), frames, fps=fps)
     print(f"Saved {video}")
-    if args.show:
+    if show:
+        print("\nOpening the viewer: close it to see the plot.")
+        show_viewer(args.speed)
         plt.show()
 
-    # ----------------------------------------------------------------------
-    # Interactive viewer: try Ctrl + right-drag on the cube to poke it.
-    # ----------------------------------------------------------------------
-    if not args.headless:
-        m = load()
-        d = mujoco.MjData(m)
-        with mujoco.viewer.launch_passive(m, d) as viewer:
-            while viewer.is_running():
-                step_start = time.perf_counter()
+
+# ==========================================================================
+# Viewer: three integrators side by side on a common clock
+# ==========================================================================
+T_VIEW = 1.5                 # simulated seconds shown in the viewer
+TICK = 2e-3                  # the common clock advances in 2 ms ticks
+TICKS_PER_FRAME = 4          # 8 ms of simulation per drawn frame
+SIDE_MM = 100.0              # cube height at rest without load [mm]
+WORLDS = [  # name, integrator, timestep, x shift for drawing, colour
+    ("discrete 2 ms", "discrete", 2e-3, 0.0, vh.COLORS[3]),
+    ("Euler 2 ms", "Euler", 2e-3, -0.25, vh.COLORS[0]),
+    ("Euler 0.1 ms", "Euler", 1e-4, 0.25, vh.COLORS[1]),
+]
+
+
+def surface_edges(m):
+    """Edges that lie on one face of the cube (for a clean wireframe)."""
+    d = mujoco.MjData(m)
+    mujoco.mj_forward(m, d)
+    p = d.flexvert_xpos
+    lo, hi = p.min(axis=0), p.max(axis=0)
+    e = m.flex_edge
+    keep = np.zeros(len(e), bool)
+    for ax in range(3):
+        for bound in (lo[ax], hi[ax]):
+            on = np.abs(p[:, ax] - bound) < 1e-6
+            keep |= on[e[:, 0]] & on[e[:, 1]]
+    return e[keep]
+
+
+def show_viewer(speed):
+    worlds = []
+    for name, integ, h, dx, rgb in WORLDS:
+        mw = load(integ, timestep=h)
+        worlds.append(dict(name=name, m=mw, d=mujoco.MjData(mw), h=h, dx=dx,
+                           rgb=rgb, blow=None, pos=None, peak=0.0))
+    m0, d0 = worlds[0]["m"], worlds[0]["d"]
+    edges = surface_edges(m0)
+
+    # Compression only for the slide's (discrete) cube: the Euler cubes
+    # stretch and buzz by centimetres and would hide its 2 mm impact dent.
+    fig_c = vh.make_figure("discrete cube: compression [mm]", "time [s]",
+                           [0, T_VIEW], [0.0, 3.0],
+                           [("100 mm - height", worlds[0]["rgb"])])
+    fig_v = vh.make_figure("log10 max vertex speed [m/s]", "time [s]",
+                           [0, T_VIEW], [-10, 10],
+                           [(w["name"], w["rgb"]) for w in worlds],
+                           yformat="%.0f", grid=(4, 5))
+    keys = vh.Keys()
+    clock = {"t": 0.0}
+
+    def reset():
+        for w in worlds:
+            mujoco.mj_resetData(w["m"], w["d"])
+            mujoco.mj_forward(w["m"], w["d"])
+            w["blow"], w["peak"] = None, 0.0
+            w["pos"] = w["d"].flexvert_xpos.copy()
+        vh.clear(fig_c, fig_v)
+        clock["t"] = 0.0
+
+    def tick():
+        """Advance the common clock by 2 ms; each world takes its own steps."""
+        if clock["t"] >= T_VIEW - 1e-9:
+            return
+        clock["t"] += TICK
+        for w in worlds:
+            m, d = w["m"], w["d"]
+            while w["blow"] is None and d.time + 0.5 * w["h"] <= clock["t"]:
+                t_before = d.time
                 mujoco.mj_step(m, d)
-                viewer.sync()
-                dt = m.opt.timestep - (time.perf_counter() - step_start)
-                if dt > 0:
-                    time.sleep(dt)
+                if (d.warning[BADQACC].number > 0
+                        or not np.isfinite(d.qpos).all()
+                        or np.abs(d.qvel).max() > 100):
+                    w["blow"] = t_before        # freeze the last good shape
+                    break
+                w["pos"] = d.flexvert_xpos.copy()
+            if w["blow"] is None:
+                z = w["pos"][:, 2]
+                comp = SIDE_MM - (z.max() - z.min()) * 1e3
+                w["peak"] = max(w["peak"], comp)
+        k = int(round(clock["t"] / TICK))
+        if k % 5 == 0:                          # plot every 10 ms
+            z = worlds[0]["pos"][:, 2]
+            vh.add_point(fig_c, 0, clock["t"], SIDE_MM - (z.max() - z.min()) * 1e3)
+            for i, w in enumerate(worlds):
+                if w["blow"] is None:
+                    v = np.abs(w["d"].qvel).max()
+                    vh.add_point(fig_v, i, clock["t"], np.log10(v + 1e-12))
+
+    def draw_wireframes(scn):
+        for w in worlds[1:]:
+            p = w["pos"] + np.array([w["dx"], 0.0, 0.0])
+            rgba = np.array([*w["rgb"], 1.0], np.float32)
+            if w["blow"] is not None:
+                rgba = np.array([1.0, 0.1, 0.1, 1.0], np.float32)
+            for a, b in edges:
+                if scn.ngeom >= scn.maxgeom:
+                    return
+                g = scn.geoms[scn.ngeom]
+                mujoco.mjv_initGeom(g, mujoco.mjtGeom.mjGEOM_LINE, np.zeros(3),
+                                    np.zeros(3), np.eye(3).flatten(), rgba)
+                mujoco.mjv_connector(g, mujoco.mjtGeom.mjGEOM_LINE, 2.0,
+                                     p[a], p[b])
+                scn.ngeom += 1
+
+    def panel():
+        labels = [f"t = {clock['t']:.3f} s", "young / poisson / damping"]
+        values = ["height  compr.  contacts  max|v|",
+                  "5e4 Pa / 0.3 / 0.002 s (slide 6)"]
+        for w in worlds:
+            labels.append(w["name"])
+            if w["blow"] is not None:
+                values.append(f"BLEW UP at t = {w['blow']:.3f} s (in mid-air)")
+                continue
+            z = w["pos"][:, 2]
+            hgt = (z.max() - z.min()) * 1e3
+            v = np.abs(w["d"].qvel).max()
+            values.append(f"{hgt:6.2f} mm  {SIDE_MM - hgt:5.2f} mm  "
+                          f"{w['d'].ncon:3d}  {v:.1e} m/s")
+        labels.append("peak compression")
+        values.append("  ".join(f"{w['peak']:.2f}" for w in worlds) + " mm")
+        return "\n".join(labels), "\n".join(values)
+
+    with mujoco.viewer.launch_passive(m0, d0, key_callback=keys,
+                                      show_left_ui=False,
+                                      show_right_ui=False) as v:
+        v.cam.lookat[:] = [0, 0, 0.08]
+        v.cam.distance, v.cam.elevation, v.cam.azimuth = 1.1, -15, 90
+        while v.is_running():
+            frame_start = time.perf_counter()
+            if keys.reset:
+                keys.reset = False
+                with v.lock():
+                    reset()
+            for _ in range(keys.frames_to_run()):
+                with v.lock():
+                    for _ in range(TICKS_PER_FRAME):
+                        tick()
+            with v.lock():
+                v.user_scn.ngeom = 0
+                draw_wireframes(v.user_scn)
+            v.sync()
+
+            # Overlays OUTSIDE v.lock() (inside it they deadlock the viewer).
+            done = clock["t"] >= T_VIEW - 1e-9
+            v.set_texts([
+                (vh.FONT, vh.GRID.mjGRID_TOPLEFT, *panel()),
+                (vh.FONT, vh.GRID.mjGRID_BOTTOMLEFT,
+                 *vh.key_help(keys.status(done, speed),
+                              close="close: show the plot")),
+            ])
+            vp = v.viewport
+            if vp is not None and vp.width > 0:
+                v.set_figures(vh.right_column(vp, [fig_v, fig_c]))
+            vh.sleep_until(frame_start, TICKS_PER_FRAME * TICK, speed)
 
 
 if __name__ == "__main__":
