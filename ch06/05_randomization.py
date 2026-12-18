@@ -1,12 +1,12 @@
-"""Lecture 6, slides 23, 25-27: domain randomization and action delay, checked in code.
+"""Lecture 6, slides 26, 28-30: domain randomization and action delay, checked in code.
 
-  1. What one randomized reset changes (slides 25-26): masses, motor strength,
+  1. What one randomized reset changes (slides 28-29): masses, motor strength,
      delay, noise. Nominal values are stored once and never touched.
-  2. The bug slide 26 warns about: scaling the already randomized
+  2. The bug slide 29 warns about: scaling the already randomized
      values makes the parameters drift further every episode.
   3. Motor strength of a POSITION actuator: scaling actuator_gear (the first
-     version of slide 26) vs scaling gainprm[0] and biasprm[1] together (slide 26).
-  4. The delay buffer of slide 27: when does a new command reach d.ctrl?
+     version of slide 29) vs scaling gainprm[0] and biasprm[1] together (slide 29).
+  4. The delay buffer of slide 30: when does a new command reach d.ctrl?
   5. Encoder noise goes into the observation, never into d.qpos.
 
 The script prints all five parts to the terminal, then opens:
@@ -102,11 +102,11 @@ def main():
     q_nom = hold_pose(m0, target)
 
     m_gear = mujoco.MjModel.from_xml_path(str(ARM_XML))
-    m_gear.actuator_gear[:, 0] *= 1.1                     # first version of slide 26
+    m_gear.actuator_gear[:, 0] *= 1.1                     # first version of slide 29
     q_gear = hold_pose(m_gear, target)
 
     m_kp = mujoco.MjModel.from_xml_path(str(ARM_XML))
-    m_kp.actuator_gainprm[:, 0] *= 1.1                    # slide 26
+    m_kp.actuator_gainprm[:, 0] *= 1.1                    # slide 29
     m_kp.actuator_biasprm[:, 1] *= 1.1
     q_kp = hold_pose(m_kp, target)
 
@@ -121,7 +121,7 @@ def main():
     print("actuator_gear is the right knob only for motor (torque) actuators.")
 
     # ----------------------------------------------------------------------
-    # 4. The delay buffer (slide 27)
+    # 4. The delay buffer (slide 30)
     # ----------------------------------------------------------------------
     print("\n=== 4. Delay buffer: a new command at policy step 3 ===")
     delayed = {}
@@ -192,7 +192,7 @@ def project(scn, p, w, h):
 
 
 def arms_video(path=OUT / "randomized_arms.mp4", episodes=2, fps=50):
-    """Video for slide 23: the nominal arm and four randomized arms get the
+    """Video for slide 26: the nominal arm and four randomized arms get the
     same joint commands (POSES, 1 s each). Two resets, so every arm draws new
     masses, motor strengths, delay and push. Joint 2 of every arm is plotted
     along the bottom against the command (white)."""
@@ -410,7 +410,7 @@ def plot_checks(right, wrong, target, q_nom, q_gear, q_kp, delayed, show):
     ax.axvline(3, color="gray", lw=0.8)
     ax.text(3.05, 0.25, "new command\nchosen at step 3", fontsize=8)
     ax.set(xlabel="policy step (20 ms)", ylabel="ctrl[0] applied to the motor",
-           title="The delay buffer (slide 27)")
+           title="The delay buffer (slide 30)")
     ax.legend(fontsize=8)
     fig.tight_layout()
     png = OUT / "randomization.png"

@@ -1,13 +1,13 @@
-"""Lecture 6, slide 31: demo, policies trained with and without domain randomization.
+"""Lecture 6, slide 34: demo, policies trained with and without domain randomization.
 
 Loads the two policies trained by 06_train_reach.py,
     outputs/ppo_reach_fixed.zip   trained on the nominal arm only
     outputs/ppo_reach_dr.zip      trained with randomization (--randomize)
-and tests both on the nominal arm and on changed arms. Fills in the slide 31
+and tests both on the nominal arm and on changed arms. Fills in the slide 34
 table: success rate (goal reached within 1 cm) and median final distance over
 the same episodes (same goals) for both policies.
 
-Test conditions (slide 31, adapted to the reaching arm):
+Test conditions (slide 34, adapted to the reaching arm):
     Nominal model
     Body mass +20%           every link 20% heavier: the arm sags more
     Motor strength -20%      every servo's kp 20% lower (replaces the first
@@ -72,7 +72,7 @@ def evaluate(policy, env_kwargs, episodes):
 
 
 def compare_video(models, path, goals=3, slot=3.0, fps=50):
-    """Video for slide 31: both policies on the nominal arm (top) and with a
+    """Video for slide 34: both policies on the nominal arm (top) and with a
     40 ms action delay (bottom), on the same goals as the first episodes of
     the table. Each goal gets `slot` seconds; when the hand reaches 1 cm the
     episode ends and the arm holds still until the next goal."""
@@ -203,7 +203,7 @@ def main():
         play_reach([(f"fixed ({args.fixed})", models["fixed"]),
                     (f"randomized ({args.dr})", models["dr"])],
                    conditions=CONDITIONS, seed0=50_000,
-                   title="slide 31: fixed (blue) vs randomized (orange)")
+                   title="slide 34: fixed (blue) vs randomized (orange)")
 
 
 if __name__ == "__main__":

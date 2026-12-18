@@ -1,13 +1,13 @@
-"""Lecture 6, slides 9, 11, 12: the actor, the critic, the advantage and PPO's clipping.
+"""Lecture 6, slides 10, 12, 13: the actor, the critic, the advantage and PPO's clipping.
 
 Looks inside a Stable-Baselines3 PPO model for the ReachEnv:
 
-  1. The two networks (slide 9): actor = observation -> mean action + spread,
+  1. The two networks (slide 10): actor = observation -> mean action + spread,
      critic = observation -> one number, the expected reward still to come.
   2. Exploration: sampling from the spread vs the deterministic action.
-  3. One round of collect / judge / nudge (slide 11), then measure how much
+  3. One round of collect / judge / nudge (slide 12), then measure how much
      each action's probability actually changed. The clip range of 0.2 is
-     the "about 20%" of slide 11.
+     the "about 20%" of slide 12.
   4. If 06_train_reach.py has been run: the spread after training.
 
 The script prints all four parts to the terminal, then opens a matplotlib
@@ -56,7 +56,7 @@ def main():
     policy = model.policy
 
     # ----------------------------------------------------------------------
-    # 1. Two networks (slide 9)
+    # 1. Two networks (slide 10)
     # ----------------------------------------------------------------------
     print("=== 1. Actor and critic in SB3's MlpPolicy ===")
     print("actor : obs(17) -> policy_net -> action_net -> mean of 7 actions")
@@ -87,7 +87,7 @@ def main():
         std0 = dist0.distribution.stddev[0].numpy()
 
     # ----------------------------------------------------------------------
-    # 3. Collect, judge, nudge: one PPO iteration (slide 11)
+    # 3. Collect, judge, nudge: one PPO iteration (slide 12)
     # ----------------------------------------------------------------------
     print("\n=== 3. One PPO iteration: 8 envs x 256 steps = 2048 samples ===")
     model.learn(total_timesteps=2048)          # one collect + one update
@@ -116,7 +116,7 @@ def main():
     print("and train/approx_kl in the SB3 log).")
 
     # ----------------------------------------------------------------------
-    # 4. The spread after training (slide 9 notes)
+    # 4. The spread after training (slide 10 notes)
     # ----------------------------------------------------------------------
     trained = OUT / f"ppo_reach_{args.model}.zip"
     print("\n=== 4. Action spread (std) before and after training ===")
@@ -130,7 +130,7 @@ def main():
     env.close()
 
     # ----------------------------------------------------------------------
-    # 5. Judging one action with the trained critic (slide 12)
+    # 5. Judging one action with the trained critic (slide 13)
     # ----------------------------------------------------------------------
     if trained.exists():
         judge_one_action(trained)

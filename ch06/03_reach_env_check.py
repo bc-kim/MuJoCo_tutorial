@@ -1,16 +1,16 @@
-"""Lecture 6, slides 18, 19 and 22: check a custom environment before training it.
+"""Lecture 6, slides 20, 21 and 24: check a custom environment before training it.
 
-The ReachEnv of slide 18 lives in reach_env.py. Before spending minutes of
-training on it, run the cheap checks that catch most failures (slide 22):
+The ReachEnv of slide 20 lives in reach_env.py. Before spending minutes of
+training on it, run the cheap checks that catch most failures (slide 24):
 
   1. Stable-Baselines3's check_env: does it follow the Gymnasium contract?
-  2. The observation (slide 19): 7 + 7 + 3 = 17 numbers, and their scales.
+  2. The observation (slide 21): 7 + 7 + 3 = 17 numbers, and their scales.
   3. A random-policy baseline: what reward does doing nothing useful earn,
      and how often is the 1 cm goal reached by chance? If the answer is
      "never", a reward that pays only on success would stay flat forever
-     (slide 22, first card). That is why the reward is -distance, which says
+     (slide 24, first card). That is why the reward is -distance, which says
      "warmer / colder" at every step.
-  4. make_vec_env accepts the class instead of a name (slide 29).
+  4. make_vec_env accepts the class instead of a name (slide 32).
 
 The script prints the checks to the terminal, then opens:
   1. MuJoCo viewer: the ReachEnv itself, one env.step (20 ms) per frame.
@@ -76,7 +76,7 @@ def main():
         print(f"  note: {str(w.message).splitlines()[0][:100]}")
 
     # ----------------------------------------------------------------------
-    # 2. The observation (slide 19)
+    # 2. The observation (slide 21)
     # ----------------------------------------------------------------------
     print("\n=== 2. Observation: 7 joint angles + 7 joint velocities + 3 goal ===")
     env = ReachEnv()
@@ -98,10 +98,10 @@ def main():
     print("Angles and goal are O(1). Under random actions the velocities have a")
     print("std of 4-10 rad/s: about 10x larger, which PPO tolerates here (a trained")
     print("policy moves far more calmly). If the mismatch were 100x or more, wrap")
-    print("the env in VecNormalize (slide 19: normalize to roughly unit size).")
+    print("the env in VecNormalize (slide 21: normalize to roughly unit size).")
 
     # ----------------------------------------------------------------------
-    # 3. Random-policy baseline (slide 22, first card)
+    # 3. Random-policy baseline (slide 24, first card)
     # ----------------------------------------------------------------------
     print("\n=== 3. Random-policy baseline over 100 episodes ===")
     returns, successes, closest = [], 0, []
@@ -123,7 +123,7 @@ def main():
     print("flat. The dense -distance reward gives a signal from the first step.")
 
     # ----------------------------------------------------------------------
-    # 4. Pass the class instead of the name (slide 29)
+    # 4. Pass the class instead of the name (slide 32)
     # ----------------------------------------------------------------------
     vec = make_vec_env(ReachEnv, n_envs=8)
     print(f"\n=== 4. make_vec_env(ReachEnv, n_envs=8) -> {type(vec).__name__}, "
@@ -155,7 +155,7 @@ def inverse_kinematics(m, ee, goal):
 
 
 # ==========================================================================
-# Picture for slide 18: the environment at a glance
+# Picture for slide 20: the environment at a glance
 # ==========================================================================
 def scene_picture(path=OUT / "reach_env.png"):
     """The arm on its way to a goal, with the goal marker, the 0.6 m cube the

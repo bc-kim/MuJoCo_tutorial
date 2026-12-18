@@ -21,7 +21,7 @@ finger for Menagerie's kp = 100 N/m. Two fingers hold the box if
     2 x mu x F_normal >= m g    ->    mu x kp x 0.025 >= 0.98 N
 The script runs the pick-and-place on a grid of gripper gains kp and
 friction coefficients mu (set on both the pads and the box: MuJoCo uses the
-larger of the two geoms' friction, Lecture 6, slide 24) and measures the
+larger of the two geoms' friction, Lecture 6, slide 27) and measures the
 slip in the hand while the box is held in the air.
 
 Printed: the force numbers and the grid. Saved: outputs/grasp_forces.png

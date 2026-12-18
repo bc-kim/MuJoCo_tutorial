@@ -1,6 +1,6 @@
-"""Lecture 6, slide 24: friction is not one number, and which number MuJoCo uses.
+"""Lecture 6, slide 27: friction is not one number, and which number MuJoCo uses.
 
-Domain randomization (slides 20-23) needs a range for every parameter. For
+Domain randomization (slides 26-29) needs a range for every parameter. For
 friction, the range should come from a measurement, and it must be put on the
 geom that MuJoCo actually reads.
 
@@ -81,14 +81,14 @@ def main():
     parser.add_argument("--no-window", action="store_true", help="terminal only")
     args = parser.parse_args()
 
-    print("=== Part 1 (slide 24): the tilt test as a measurement (block and floor with the same mu) ===")
+    print("=== Part 1 (slide 27): the tilt test as a measurement (block and floor with the same mu) ===")
     print("   mu    slip angle   tan(angle)   atan(mu)")
     for mu in [0.3, 0.5, 0.8]:
         a = slip_angle(mu, floor_mu=mu)
         print(f"  {mu:.1f}    {a:6.2f} deg     {np.tan(np.radians(a)):.3f}      "
               f"{np.degrees(np.arctan(mu)):5.2f} deg")
 
-    print(f"\n=== Part 2 (slide 24): one mu per contact (floor mu = {FLOOR_MU}) ===")
+    print(f"\n=== Part 2 (slide 27): one mu per contact (floor mu = {FLOOR_MU}) ===")
     print("  block mu   same priority      block priority 1")
     for mu in [0.3, 0.5, 0.7]:
         a0, a1 = slip_angle(mu, 0), slip_angle(mu, 1)
@@ -97,7 +97,7 @@ def main():
     print("  Same priority: the contact uses max(block, floor). With priority 1 on the "
           "block, the block's mu.")
 
-    print("\n=== Part 3 (slide 24): randomize the block's mu in U(0.3, 0.7), 8 draws ===")
+    print("\n=== Part 3 (slide 27): randomize the block's mu in U(0.3, 0.7), 8 draws ===")
     draws = np.random.default_rng(0).uniform(0.3, 0.7, 8)
     for pr, label in [(0, "same priority"), (1, "block priority 1")]:
         mus = [np.tan(np.radians(slip_angle(mu, pr))) for mu in draws]

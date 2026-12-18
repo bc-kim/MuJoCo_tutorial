@@ -1,6 +1,6 @@
 """Lecture 7, slide 15: every world different, one compiled step.
 
-Domain randomization (Lecture 6, slides 23-26) on a GPU: instead of one
+Domain randomization (Lecture 6, slides 26-29) on a GPU: instead of one
 model per environment, the model itself gets a batch dimension for the
 fields you randomize, and vmap maps over them together with the data.
 
@@ -12,7 +12,7 @@ fields you randomize, and vmap maps over them together with the data.
 
 Test: 256 worlds, a 10 cm, 1 kg box sliding on the floor at 2 m/s, with
 the box's friction drawn from U(0.2, 1.0) in each world (the floor has 0.1,
-and MuJoCo uses the larger of the two, Lecture 6, slide 24). Coulomb
+and MuJoCo uses the larger of the two, Lecture 6, slide 27). Coulomb
 friction stops it after d = v0^2 / (2 mu g). At high friction the box can
 instead tip forward onto its next face (a rigid cube tips at mu = 1).
 

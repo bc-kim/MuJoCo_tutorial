@@ -1,10 +1,10 @@
-"""Lecture 6, slides 20-21: reward terms and episode ends in Gymnasium's Ant.
+"""Lecture 6, slides 22-23: reward terms and episode ends in Gymnasium's Ant.
 
-Part 1 (slide 20): Ant-v5 returns each reward term in `info`. We add them up
+Part 1 (slide 22): Ant-v5 returns each reward term in `info`. We add them up
 over random-policy episodes to see their sizes, and check that they sum to
 the reward:  reward = forward + survive - ctrl - contact.
 
-Part 2 (slide 21): terminated vs truncated.
+Part 2 (slide 23): terminated vs truncated.
   - Why did each Ant episode end? Torso height outside the "healthy" range
     0.2-1.0 m -> terminated. 1000 steps -> truncated (added by TimeLimit).
   - What the two flags mean for the critic: the value target of the last step
@@ -48,7 +48,7 @@ def main():
         matplotlib.use("Agg")
 
     # ----------------------------------------------------------------------
-    # 1. Slide 20: the reward terms of Ant-v5
+    # 1. Slide 22: the reward terms of Ant-v5
     # ----------------------------------------------------------------------
     env = gym.make("Ant-v5")
     u = env.unwrapped
@@ -103,7 +103,7 @@ def main():
     print("check that it is upright. A flipped ant at a healthy height still earns it.")
 
     # ----------------------------------------------------------------------
-    # 2. Slide 21: terminated or truncated
+    # 2. Slide 23: terminated or truncated
     # ----------------------------------------------------------------------
     print("\nWhy each episode ended:")
     for i, (n, r) in enumerate(zip(lengths, reasons)):
@@ -136,7 +136,7 @@ def main():
     print("  (VecEnv merges both flags into one 'done'; the info key keeps them apart.)")
     venv.close()
 
-    # The video for slide 21: episode 9 again, frame by frame.
+    # The video for slide 23: episode 9 again, frame by frame.
     termination_video(actions[9], seed=9)
     if not args.no_window:
         print("\nOpening the viewer: close it to see the plot of the 10 episodes.")
@@ -146,7 +146,7 @@ def main():
 
 
 # ==========================================================================
-# Video for slide 21: how an Ant episode really ends
+# Video for slide 23: how an Ant episode really ends
 # ==========================================================================
 def termination_video(actions, seed, path=OUT / "ant_terminated.mp4", fps=50):
     """Replay one random-action episode and film every physics step (100 Hz,

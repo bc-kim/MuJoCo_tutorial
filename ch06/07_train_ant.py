@@ -1,4 +1,4 @@
-"""Lecture 6, slide 29: the slide's PPO code on Gymnasium's Ant-v5.
+"""Lecture 6, slide 32: the slide's PPO code on Gymnasium's Ant-v5.
 
 The first version of the slide trained for 2,000,000 steps, which takes tens
 of minutes. The default here, shown on the slide now, is a shorter run (about
@@ -97,7 +97,7 @@ def main():
             play_ant(PPO.load(OUT / f"ppo_{args.name}", device="cpu"))
         return
 
-    # ---- slide 29 -----------------------------------------------------------
+    # ---- slide 32 -----------------------------------------------------------
     env = make_vec_env("Ant-v5", n_envs=args.n_envs, seed=0,
                        vec_env_cls=SubprocVecEnv)     # 8 copies in parallel
     model = PPO("MlpPolicy", env, verbose=1, device=args.device)
@@ -122,7 +122,7 @@ def main():
                             f"PPO on Ant-v5, {timesteps:,} steps, {minutes:.1f} min",
                             False, length_note="Longer = the ant stays healthy longer")
 
-    # Watch it (slide 30): one deterministic episode, rendered off-screen.
+    # Watch it (slide 33): one deterministic episode, rendered off-screen.
     evaluate_ant(model)
     ant_video(model, OUT / f"{args.name}.mp4",
               f"PPO on Ant-v5, {timesteps / 1e6:.1f} M steps, deterministic actions")

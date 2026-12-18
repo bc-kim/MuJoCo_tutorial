@@ -1,4 +1,4 @@
-"""Lecture 6, slides 29 and 32: experience per second, and CPU vs GPU for PPO.
+"""Lecture 6, slides 32 and 38: experience per second, and CPU vs GPU for PPO.
 
 Measures, for the ReachEnv:
   1. Raw environment speed: one env in this process, then 16 envs stepped one
@@ -114,11 +114,11 @@ def main():
     gain = ant[f"{N_ENVS} envs,\nSubprocVecEnv"] / ant[f"{N_ENVS} envs,\nDummyVecEnv"]
     if gain > 1.2:
         print(f"Separate processes are {gain:.1f}x faster here: parallel processes pay off")
-        print("when each step is expensive (slide 32).")
+        print("when each step is expensive (slide 38).")
     else:
         print(f"Separate processes are {gain:.1f}x as fast here: with only {os.cpu_count()} CPU")
         print("cores the processes compete for the same cores. With more cores they pay off")
-        print("when each step is expensive (slide 32).")
+        print("when each step is expensive (slide 38).")
 
     # ----------------------------------------------------------------------
     # 2. Whole PPO training speed: CPU vs GPU policy

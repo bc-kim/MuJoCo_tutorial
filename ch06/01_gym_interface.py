@@ -1,7 +1,7 @@
-"""Lecture 6, slides 15-16: the Gymnasium interface and the built-in MuJoCo environments.
+"""Lecture 6, slides 17-18: the Gymnasium interface and the built-in MuJoCo environments.
 
-Part 1 (slide 15): the reset/step loop with a random policy on Ant-v5.
-Part 2 (slide 16): the built-in MuJoCo environments, with their real action and
+Part 1 (slide 17): the reset/step loop with a random policy on Ant-v5.
+Part 2 (slide 18): the built-in MuJoCo environments, with their real action and
 observation sizes read from the installed Gymnasium.
 
 The script prints both parts to the terminal, then opens:
@@ -45,7 +45,7 @@ def main():
         matplotlib.use("Agg")
 
     # ----------------------------------------------------------------------
-    # 1. Slide 15: two calls are the whole contract, reset and step
+    # 1. Slide 17: two calls are the whole contract, reset and step
     # ----------------------------------------------------------------------
     env = gym.make("Ant-v5")
     obs, info = env.reset(seed=0)
@@ -72,9 +72,9 @@ def main():
     # height range of 0.2-1.0 m (02_ant_reward_terms.py looks at why).
 
     # ----------------------------------------------------------------------
-    # 2. Slide 16: the built-in environments
+    # 2. Slide 18: the built-in environments
     # ----------------------------------------------------------------------
-    print("\n=== Built-in MuJoCo environments (slide 16) ===")
+    print("\n=== Built-in MuJoCo environments (slide 18) ===")
     print(f"{'Environment':24} {'actions':>7} {'observations':>12} {'time limit':>10}")
     sizes = []
     for env_id in ENV_IDS:
@@ -157,7 +157,7 @@ def show_viewer():
 
 
 def env_gallery(sizes, path=OUT / "builtin_envs_gallery.png"):
-    """Picture for slide 16: six of the built-in environments after a reset and
+    """Picture for slide 18: six of the built-in environments after a reset and
     20 zero-action steps, each filmed by a camera that follows its body."""
     import mujoco
     from PIL import Image, ImageDraw

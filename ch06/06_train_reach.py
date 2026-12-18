@@ -1,21 +1,21 @@
-"""Lecture 6, slides 29-31: train PPO (Stable-Baselines3) on the custom ReachEnv.
+"""Lecture 6, slides 32-34: train PPO (Stable-Baselines3) on the custom ReachEnv.
 
-Slide 29 says "the same lines train ReachEnv": pass make_reach_env
+Slide 32 says "the same lines train ReachEnv": pass make_reach_env
 instead of the name. This script does that, with two additions that the
-slide 19/22 advice calls for and that made the difference between a slow and
+slide 21/24 advice calls for and that made the difference between a slow and
 a fast run in our tests (1 M steps: 3% -> 67% success):
   - actions scaled to [-1, 1] (make_reach_env, see reach_env.py);
-  - observations normalized by VecNormalize (slide 19: "normalize to roughly
-    unit size"; slide 22: "normalize").
+  - observations normalized by VecNormalize (slide 21: "normalize to roughly
+    unit size"; slide 24: "normalize").
 It saves:
 
   outputs/ppo_reach_<name>.zip          the trained policy (load with PPO.load)
   outputs/vecnormalize_<name>.pkl       the observation normalizer it needs
   outputs/log_<name>/                   TensorBoard events (tensorboard --logdir outputs)
                                         and the same curves as progress.csv
-  outputs/curves_<name>.png             the four curves of slide 30
+  outputs/curves_<name>.png             the four curves of slide 33
 
-Two policies are needed for the slide 31 demo:
+Two policies are needed for the slide 34 demo:
   --name fixed       a fixed simulator (default)
   --name dr --randomize   domain randomization (masses, motor strength,
                           delay, noise, pushes; see reach_env.py)
@@ -23,7 +23,7 @@ Two policies are needed for the slide 31 demo:
 The default 3 M steps took about 7 minutes on a 24-thread desktop CPU.
 Training runs without any window (rendering would only slow it down). When it
 is done, two windows open:
-  1. Matplotlib: the four learning curves of slide 30.
+  1. Matplotlib: the four learning curves of slide 33.
   2. MuJoCo viewer: the trained policy reaching for new goals, with a
      success counter and the distance plot (as in 08_evaluate.py).
 
@@ -65,7 +65,7 @@ def read_progress(csv_path: Path) -> dict:
 
 def plot_curves(csv_path: Path, png_path: Path, title: str, show: bool,
                 length_note="Shorter = goal reached sooner (episode ends at 1 cm)"):
-    """Slide 30: reward, episode length, action spread (entropy), value loss."""
+    """Slide 33: reward, episode length, action spread (entropy), value loss."""
     import matplotlib.pyplot as plt
 
     df = read_progress(csv_path)
@@ -99,7 +99,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--timesteps", type=float, default=3_000_000)
     parser.add_argument("--randomize", action="store_true",
-                        help="domain randomization (slides 23, 25-27)")
+                        help="domain randomization (slides 26, 28-30)")
     parser.add_argument("--name", default=None,
                         help="run name (default: 'dr' with --randomize, else 'fixed')")
     parser.add_argument("--n-envs", type=int, default=16)
@@ -123,11 +123,11 @@ def main():
         return
 
     # ----------------------------------------------------------------------
-    # Slide 29: make_vec_env + PPO("MlpPolicy", ...) + learn + save
+    # Slide 32: make_vec_env + PPO("MlpPolicy", ...) + learn + save
     # ----------------------------------------------------------------------
     # make_vec_env alone gives a DummyVecEnv, which steps the copies one
     # after the other in this process. SubprocVecEnv runs each copy in its own
-    # process, which is what "in parallel" on slides 29 and 32 means.
+    # process, which is what "in parallel" on slides 32 and 38 means.
     env = make_vec_env(make_reach_env, n_envs=args.n_envs, seed=args.seed,
                        env_kwargs={"randomize": args.randomize},
                        vec_env_cls=SubprocVecEnv)
@@ -169,7 +169,7 @@ def main():
                 f"PPO on ReachEnv ({name}), {timesteps:,} steps, {minutes:.1f} min",
                 show)
 
-    # Slide 29: load the saved policy and query it. load_policy (reach_env.py)
+    # Slide 32: load the saved policy and query it. load_policy (reach_env.py)
     # is PPO.load plus the saved observation normalizer.
     policy = load_policy(path.with_suffix(".zip"))
     obs, _ = make_reach_env().reset(seed=123)

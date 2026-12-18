@@ -1,14 +1,14 @@
-<!-- Lecture 6: a simple 7-joint arm for the reaching task (slide 16).
+<!-- Lecture 6: a simple 7-joint arm for the reaching task (slide 20).
 
   The joint layout follows a Panda-like arm (z, y, z, y, z, y, z axes), but the
   links are plain capsules so the model is self-contained and fast to simulate.
   Each joint has a position actuator: the policy outputs target joint angles,
-  as in the "Action" row of slide 5.
+  as in the "Action" card of slide 7.
 
   The gains are deliberately soft (kp = 150 N m/rad at the big joints), so
   gravity makes the arm sag a little below its targets. A policy has to learn
   to aim slightly high, and that is exactly what changes when the masses or
-  motor strengths are randomized (slides 21-23).
+  motor strengths are randomized (slides 28-29).
 
   Contacts are off for the arm (contype = conaffinity = 0): reaching does not
   need them, and the simulation is faster without them.

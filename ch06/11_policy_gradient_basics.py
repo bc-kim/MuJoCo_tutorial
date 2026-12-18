@@ -1,4 +1,4 @@
-"""Lecture 6, slides 8, 10 and 13: the ideas under PPO, on a one-joint arm.
+"""Lecture 6, slides 9, 11 and 14: the ideas under PPO, on a one-joint arm.
 
 The task: a horizontal one-joint arm (MuJoCo, motor torque) must turn from
 0 to 1 rad and stay there; 40 policy steps of 25 ms, reward = -|angle error|.
@@ -7,20 +7,20 @@ Gaussian whose mean is a linear PD law, a = k_p e + k_d (-w) + noise
 (e = 1 - angle, w = joint speed, noise sigma = 0.5 N m). Learning changes
 the two numbers (k_p, k_d).
 
-Part 1 (slide 8)  Policy gradient, and why it is noisy. Try actions, score
+Part 1 (slide 9)  Policy gradient, and why it is noisy. Try actions, score
     each episode, make the actions of good episodes more likely. Three
     estimates of the same gradient from 16 episodes, repeated 200 times:
     (a) the whole return weights every action; (b) only the reward that came
     after an action (causality); (c) that, minus the average for that step
     (a baseline). Same expected direction, very different noise; then 40
     updates of learning with each.
-Part 2 (slide 10)  Why the step size must be limited. One batch from a good
+Part 2 (slide 11)  Why the step size must be limited. One batch from a good
     policy, then 1000 small gradient steps on PPO's objective for that batch:
     without a limit the policy runs far from the data it was judged on; the
     batch promises an improvement and fresh episodes show a loss. With PPO's
     clipping (no incentive beyond a ratio of 1 +- 0.2) the steps stop near
     the old policy and the promise holds. Scored on 400 fresh episodes.
-Part 3 (slide 13)  Judging an action: Monte Carlo or TD. From the start
+Part 3 (slide 14)  Judging an action: Monte Carlo or TD. From the start
     state, 400 episodes: the Monte Carlo target (the reward actually
     collected to the end) against the TD target (one reward + the critic's
     guess for the next state), with a good critic and with a critic that is
@@ -28,8 +28,8 @@ Part 3 (slide 13)  Judging an action: Monte Carlo or TD. From the start
     between.
 
 The script prints first; then three matplotlib windows show the gradient
-estimates as clouds with the learning curves (slide 8), the promised and
-actual gains (slide 10) and the Monte Carlo / TD targets (slide 13). Saved as
+estimates as clouds with the learning curves (slide 9), the promised and
+actual gains (slide 11) and the Monte Carlo / TD targets (slide 14). Saved as
 outputs/pg_noise.png, pg_step.png and pg_mc_td.png.
 
 Run:   python 11_policy_gradient_basics.py
@@ -126,7 +126,7 @@ def mean_return(theta, rng, n=200):
 
 # --------------------------------------------------------------------------
 def part1(rng):
-    print("=== Part 1 (slide 8): three estimates of the same policy gradient ===")
+    print("=== Part 1 (slide 9): three estimates of the same policy gradient ===")
     theta0 = np.array([1.0, 0.2])
     print(f"policy: a = k_p e + k_d (-w) + N(0, {SIGMA}^2), start (k_p, k_d) = "
           f"({theta0[0]:.1f}, {theta0[1]:.1f}); 16 episodes per estimate, 200 estimates")
@@ -180,7 +180,7 @@ def surrogate_step(theta, eps, adv, clip, lr, epochs):
 
 
 def part2(rng):
-    print("\n=== Part 2 (slide 10): one batch, many steps on it, with and without a limit ===")
+    print("\n=== Part 2 (slide 11): one batch, many steps on it, with and without a limit ===")
     theta = np.array([8.0, 0.6])                  # a good policy already
     eps = batch(theta, 16, rng)
     gtg = np.array([to_go(r) for _, _, r, _ in eps])
@@ -205,7 +205,7 @@ def part2(rng):
 
 
 def part3(rng):
-    print("\n=== Part 3 (slide 13): judging the first action, Monte Carlo vs TD ===")
+    print("\n=== Part 3 (slide 14): judging the first action, Monte Carlo vs TD ===")
     theta = np.array([4.0, 0.6])
     eps = batch(theta, 400, rng)
     # critic: least-squares fit of the reward-to-go on quadratic features (Monte Carlo fit)
