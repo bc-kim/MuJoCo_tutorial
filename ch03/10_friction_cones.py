@@ -1,4 +1,4 @@
-"""Lecture 3, slides 18-19 and slide 21 experiment 3: friction cones and grasping.
+"""Lecture 3, slides 40-41 and slide 44 experiment 3: friction cones and grasping.
 
 A two-finger gripper squeezes a 0.3 kg cylinder with 5 N per finger
 (demo_scene.xml). Friction 1 can hold up to 10 N, far more than the 2.9 N
@@ -6,14 +6,16 @@ weight, yet soft contact lets the cylinder creep slowly down. We measure the
 slip over 5 s for:
 
   pyramidal (default)   elliptic   elliptic + impratio 10   + noslip_iterations
-  and the full slide-19 settings.
+  and the full slide-41 settings.
 
-Part 1 also loads the slide-19 MJCF snippet and prints what MuJoCo parsed.
+Part 1 also loads the slide-41 MJCF snippet and prints what MuJoCo parsed.
 
 After the terminal output, a viewer runs the six grasps side by side (the
 table and the stack are hidden), with contact points and forces, a live slip
 plot and the slip of each cylinder in the panel. Close it to see the plot
 window (also saved to outputs/).
+
+It also writes outputs/grasp_creep.mp4, the video on slide 40 (no window needed).
 
 Run:   python 10_friction_cones.py
        python 10_friction_cones.py --no-window   (terminal output only)
@@ -31,7 +33,7 @@ HERE = Path(__file__).parent
 OUT = HERE / "outputs"
 OUT.mkdir(exist_ok=True)
 
-# Slide 19, as a complete model file (one box on a plane, to have something
+# Slide 41, as a complete model file (one box on a plane, to have something
 # to compile). solimp with 3 numbers is allowed: midpoint and power keep
 # their defaults (0.5, 2).
 SLIDE19 = """
@@ -92,7 +94,7 @@ def pyramidal_impratio(m):
 
 
 def slide19(m):
-    """All slide-19 settings, applied to every geom of the scene."""
+    """All slide-41 settings, applied to every geom of the scene."""
     m.opt.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
     elliptic_impratio(m)
     m.geom_solref[:] = [0.01, 1]
@@ -115,9 +117,9 @@ def main():
     import matplotlib.pyplot as plt
 
     # ----------------------------------------------------------------------
-    # 1. Slide 19 snippet
+    # 1. Slide 41 snippet
     # ----------------------------------------------------------------------
-    print("=== Slide 19: what MuJoCo parsed ===")
+    print("=== Slide 41: what MuJoCo parsed ===")
     m = mujoco.MjModel.from_xml_string(SLIDE19)
     o = m.opt
     print(f"timestep {o.timestep}, integrator {mujoco.mjtIntegrator(o.integrator).name},"
@@ -140,7 +142,7 @@ def main():
              ("elliptic", elliptic),
              ("elliptic + impratio 10", elliptic_impratio),
              ("elliptic + impratio 10 + noslip 3", elliptic_impratio_noslip),
-             ("all slide-19 settings", slide19)]
+             ("all slide-41 settings", slide19)]
     fig, ax = plt.subplots(figsize=(7, 4))
     for label, setup in cases:
         t, slip = run_grasp(setup)
@@ -156,6 +158,7 @@ def main():
     png = OUT / "grasp_creep.png"
     fig.savefig(png, dpi=120)
     print(f"\nSaved {png}")
+    grasp_video()
     if not args.no_window:
         print("\nOpening the viewer: close it to see the plot.")
         show_viewer(cases, args.speed)
@@ -238,6 +241,42 @@ def show_viewer(cases, speed):
                   contacts=True, speed=speed, single_help="+2 ms (when paused)",
                   status=lambda: "finished: Backspace to replay"
                   if clock["t"] >= T_END else None)
+
+
+def grasp_video(seconds: float = 5.0):
+    """The video on slide 40: the cylinder held by 2 x 5 N with four cone
+    settings, close up, in real time. Gold bar: where the cylinder's bottom
+    started. Saved to outputs/grasp_creep.mp4."""
+    import viewer_tools as vt
+
+    lanes = []
+    for title, setup in [("pyramidal", pyramidal), ("elliptic", elliptic),
+                         ("+ impratio 10", elliptic_impratio), ("+ noslip 3", elliptic_impratio_noslip)]:
+        spec = mujoco.MjSpec.from_file(str(HERE / "demo_scene.xml"))
+        vt.studio(spec)
+        m = spec.compile()
+        setup(m)
+        d = mujoco.MjData(m)
+        mujoco.mj_resetDataKeyframe(m, d, m.key("grasp").id)
+        mujoco.mj_forward(m, d)
+        cyl = m.body("cylinder").id
+        z0 = d.xpos[cyl][2]
+
+        def advance(t, m=m, d=d):
+            while d.time < t - 1e-9:
+                mujoco.mj_step(m, d)
+
+        def decorate(scn, z0=z0):
+            vt.add_geom(scn, mujoco.mjtGeom.mjGEOM_BOX, [0.001, 0.05, 0.0008], [0.66, 0, z0 - 0.05],
+                        (0.95, 0.7, 0.1, 1))
+
+        cam = mujoco.MjvCamera()
+        cam.lookat[:] = [0.7, 0, 0.665]
+        cam.distance, cam.azimuth, cam.elevation = 0.32, 0, -6
+        lanes.append(dict(title=title, m=m, d=d, advance=advance, cam=cam, decorate=decorate,
+                          value=lambda d=d, cyl=cyl, z0=z0: f"slip {(z0 - d.xpos[cyl][2]) * 1e3:6.2f} mm"))
+    vt.lanes_video(OUT / "grasp_creep.mp4", lanes, seconds,
+                   footer="5 N per finger;  + = elliptic with these settings;  gold: start;  real time")
 
 
 if __name__ == "__main__":

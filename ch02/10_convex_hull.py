@@ -1,10 +1,10 @@
-"""Lecture 2, slides 16-18: the convex hull, and where a single hull fails.
+"""Lecture 2, slides 27-29: the convex hull, and where a single hull fails.
 
-  1. Slide 16: the cup cross-section S and conv(S) in 2D. Every convex
+  1. Slide 27: the cup cross-section S and conv(S) in 2D. Every convex
      combination sum(l_i x_i) of points of S lies in the hull.
-  2. Slide 17: MuJoCo replaces a mesh by its convex hull for collision.
+  2. Slide 28: MuJoCo replaces a mesh by its convex hull for collision.
      Hull size of the mug mesh, and what maxhullvert does to it.
-  3. Slide 18: drop a ball into the mug.
+  3. Slide 29: drop a ball into the mug.
        single hull            the ball rests on top of the opening
        hand-placed primitives the ball falls inside (the first fix)
 
@@ -17,7 +17,7 @@ After the terminal output, two windows open:
      A panel shows ball heights and hull sizes, a plot the ball heights.
      Space pauses, Right arrow steps once while paused, Backspace drops
      the balls again.
-  2. Matplotlib: conv(S) of the cup cross-section (slide 16).
+  2. Matplotlib: conv(S) of the cup cross-section (slide 27).
 
 Run:   python 10_convex_hull.py              (saves plots/images to outputs/)
        python 10_convex_hull.py --speed 1    (real time; default 0.5x)
@@ -51,7 +51,7 @@ def polygon_area(p):
 
 
 def section_1_2d(plt):
-    print("=== 1. Slide 16: conv(S) of the cup cross-section ===")
+    print("=== 1. Slide 27: conv(S) of the cup cross-section ===")
     R, W, H, B = mug.R_OUT, mug.WALL, mug.HEIGHT, mug.BOTTOM
     # U-shaped cross-section (outline, counter-clockwise)
     S = np.array([[-R, 0], [R, 0], [R, H], [R - W, H], [R - W, B],
@@ -98,7 +98,7 @@ def hull_counts(model, mesh_id=0):
 
 
 def section_2_hull():
-    print("\n=== 2. Slide 17: a mesh geom collides as its convex hull ===")
+    print("\n=== 2. Slide 28: a mesh geom collides as its convex hull ===")
     mesh = trimesh.load(mug.write_mug(), force="mesh")
     print(f"mug mesh: {len(mesh.vertices)} vertices, {len(mesh.faces)} faces")
     print(f"cup volume {mug.cup_mesh().volume * 1e6:.0f} cm^3, hull volume "
@@ -115,7 +115,7 @@ def section_2_hull():
 
 
 def primitive_cup() -> mujoco.MjSpec:
-    """The mug cavity approximated by hand-placed boxes (slide 18, fix 1)."""
+    """The mug cavity approximated by hand-placed boxes (slide 29, fix 1)."""
     spec = mujoco.MjSpec.from_file(str(HERE / "mug_single_hull.xml"))
     spec.compiler.degree = False
     body = spec.body("mug")
@@ -144,7 +144,7 @@ def drop_ball(model, t_end=1.5):
 
 
 def section_3_ball():
-    print("\n=== 3. Slide 18: drop a ball (r = 15 mm) into the mug ===")
+    print("\n=== 3. Slide 29: drop a ball (r = 15 mm) into the mug ===")
     hull_model = mujoco.MjModel.from_xml_path(str(HERE / "mug_single_hull.xml"))
     prim_model = primitive_cup().compile()
     results = {}
@@ -187,7 +187,7 @@ MUGS = [  # label, x, ball colour
 T_DROP = 1.5
 
 
-def side_by_side() -> mujoco.MjModel:
+def side_by_side(spec_only: bool = False):
     """One model with all three mugs (one model, so the viewer has every
     mesh and hull) and a ball above each."""
     spec = primitive_cup()                   # primitives mug "mug" at x = 0
@@ -205,7 +205,67 @@ def side_by_side() -> mujoco.MjModel:
         ball.add_freejoint()
         ball.add_geom(type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[0.015, 0, 0],
                       rgba=list(rgb) + [1])
-    return spec.compile()
+    return spec if spec_only else spec.compile()
+
+
+def studio(spec: mujoco.MjSpec):
+    """A light gradient sky for the videos (the default background is black)."""
+    spec.add_texture(name="sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX,
+                     builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
+                     rgb1=[1, 1, 1], rgb2=[0.82, 0.86, 0.9], width=256, height=1536)
+    spec.visual.global_.offwidth, spec.visual.global_.offheight = 1280, 720
+
+
+def ball_drop_video(fps: int = 30, slow: float = 0.5):
+    """The video on the slide: the three mugs of the viewer, a ball dropped
+    into each, at half speed, with the hulls drawn."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    spec = side_by_side(spec_only=True)
+    studio(spec)
+    m = spec.compile()
+    d = mujoco.MjData(m)
+    mujoco.mj_forward(m, d)
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = [0, 0, 0.07]
+    cam.distance, cam.azimuth, cam.elevation = 0.40, 90, -38
+    opt = mujoco.MjvOption()
+    opt.flags[mujoco.mjtVisFlag.mjVIS_CONVEXHULL] = True
+    opt.flags[mujoco.mjtVisFlag.mjVIS_TRANSPARENT] = True
+    fonts = Path(matplotlib.get_data_path()) / "fonts/ttf"
+    font = ImageFont.truetype(str(fonts / "DejaVuSans-Bold.ttf"), 28)
+    small = ImageFont.truetype(str(fonts / "DejaVuSans.ttf"), 22)
+    short = {"hull, maxhullvert 8": "maxhullvert 8"}
+    half_w = cam.distance * np.tan(np.radians(m.vis.global_.fovy / 2)) * 1280 / 720
+    frames = []
+    with mujoco.Renderer(m, 720, 1280) as r:
+        for k in range(int(round(T_DROP * fps / slow)) + 1):
+            while d.time < k * slow / fps - 1e-9:
+                mujoco.mj_step(m, d)
+            r.update_scene(d, cam, scene_option=opt)
+            img = Image.fromarray(r.render())
+            draw = ImageDraw.Draw(img)
+            for (label, x, rgb), z in zip(MUGS, ball_heights(m, d)):
+                xc = 640 + x / half_w * 640
+                col = tuple(int(255 * c * 0.8) for c in rgb)
+                draw.text((xc, 585), short.get(label, label), font=font, fill=col, anchor="mt")
+                draw.text((xc, 625), f"ball z = {z * 1000:5.1f} mm", font=small, fill=(60, 60, 60), anchor="mt")
+            draw.text((24, 700), f"t = {d.time:.2f} s    {slow:g}x speed", font=small, fill=(60, 60, 60), anchor="lb")
+            draw.text((1256, 700), f"rim at {mug.HEIGHT * 1000:.0f} mm", font=small, fill=(60, 60, 60), anchor="rb")
+            frames.append(np.asarray(img))
+    frames += [frames[-1]] * fps                 # one second on the result
+    mp4 = OUT / "ball_drop.mp4"
+    import shutil
+    if shutil.which("ffmpeg") is None:  # no ffmpeg on PATH: use the copy from pip (imageio-ffmpeg)
+        import imageio_ffmpeg
+        mediapy.set_ffmpeg(imageio_ffmpeg.get_ffmpeg_exe())
+    mediapy.write_video(mp4, frames, fps=fps)
+    print(f"Saved {mp4} (left to right: " + ", ".join(lbl for lbl, _, _ in MUGS) + ")")
+
+
+def ball_heights(m, d):
+    return [d.body("ball").xpos[2] if name == "21 primitives" else d.body(f"{key}_ball").xpos[2]
+            for (name, _, _), key in zip(MUGS, ["hull", None, "hull8"])]
 
 
 def show_viewer(speed: float):
@@ -299,6 +359,7 @@ def main():
     section_1_2d(plt)
     section_2_hull()
     section_3_ball()
+    ball_drop_video()
     if show:
         print("\nOpening the viewer: close it to see the 2D plot.")
         show_viewer(args.speed)

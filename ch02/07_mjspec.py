@@ -1,6 +1,6 @@
-"""Lecture 2, slides 12-13: mjSpec, building and editing models in Python.
+"""Lecture 2, slides 20-21: mjSpec, building and editing models in Python.
 
-  1. Slide 12: the falling box from Lecture 1, written as code
+  1. Slide 20: the falling box from Lecture 1, written as code
   2. Load an existing file with MjSpec.from_file and edit it
   3. Generate: an arm with any number of links, a terrain of random blocks
   4. Randomize: new sizes and masses, recompile (Lecture 6)
@@ -14,6 +14,9 @@ Then a MuJoCo viewer shows every result in one scene, left to right:
     a randomized object: a new shape, size and density every 2 s
 A plot shows the design search (shoulder torque vs l1), panels the numbers.
 Space pauses, Right arrow steps once while paused, Backspace restarts.
+
+It also writes outputs/mjspec_scene.mp4, the video on slide 21: the viewer's scene
+seen by four cameras, one per use (no window needed).
 
 Run:   python 07_mjspec.py        (writes outputs/*.xml and outputs/mjspec.png)
        python 07_mjspec.py --no-window   (terminal and files only)
@@ -36,9 +39,9 @@ OUT = HERE / "outputs"
 OUT.mkdir(exist_ok=True)
 
 # --------------------------------------------------------------------------
-# 1. Slide 12, as on the slide
+# 1. Slide 20, as on the slide
 # --------------------------------------------------------------------------
-print("=== 1. Slide 12: the falling box as code ===")
+print("=== 1. Slide 20: the falling box as code ===")
 spec = mujoco.MjSpec()
 spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, size=[1, 1, 0.1])
 
@@ -256,18 +259,20 @@ UR5E_HOME = [-1.5708, -1.5708, 1.5708, -1.5708, -1.5708, 0]
 X = dict(terrain=-2.3, chain=-1.2, ur5e=0.0, design=0.8, obj=1.8)  # x [m]
 
 
-def show_viewer():
-    import mujoco.viewer
-
-    # The viewer draws its own model with that model's meshes, so the one
-    # model with meshes (UR5e + 2F-85) is the viewer's model. The others are
-    # made of primitives and are added to the scene each frame (user_scn).
-    ur5e.worldbody.add_light(pos=[0, 0, 4], dir=[0, 0, -1])
-    ur5e.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE,
-                            size=[3.4, 1.4, 0.1], rgba=[0.85, 0.85, 0.85, 1])
-    m_ur = ur5e.compile()
+def make_scene(sky: bool = False):
+    """Everything built above in one scene, for the viewer and the video.
+    The viewer draws its own model with that model's meshes, so the one
+    model with meshes (UR5e + 2F-85) is the main model; the others are made
+    of primitives and are added to the scene each frame (decorate)."""
+    scene = ur5e.copy()                  # the attached arm of section 5, plus a light and a floor
+    scene.worldbody.add_light(pos=[0, 0, 4], dir=[0, 0, -1])
+    scene.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE,
+                             size=[3.4 if not sky else 8, 1.4 if not sky else 8, 0.1],
+                             rgba=[0.85, 0.85, 0.85, 1])
+    if sky:
+        viz.studio(scene)
+    m_ur = scene.compile()
     d_ur = mujoco.MjData(m_ur)
-    keys = viz.Keys()
     rng_w = np.random.default_rng(1)
 
     m_terrain = terrain.compile()
@@ -337,8 +342,8 @@ def show_viewer():
                   f"episode {w['episode']}: {w['info']}"]
         return "\n".join(labels), "\n".join(values)
 
-    def decorate(scn):
-        o = v.opt, v.perturb
+    def decorate(scn, opt, pert, labels=True):
+        o = opt, pert
         viz.add_world(scn, m_terrain, d_terrain, *o,
                       offset=[X["terrain"] - 0.45, -0.45, 0],
                       cat=mujoco.mjtCatBit.mjCAT_ALL)
@@ -350,8 +355,25 @@ def show_viewer():
                      [X["design"] + w["reach"], 0, 0.6], (1, 0.8, 0.1, 0.5))
         viz.add_world(scn, w["obj_m"], w["obj_d"], *o,
                       offset=[X["obj"], 0, 0])
-        for name, x in X.items():
-            viz.add_label(scn, [x - 0.2, -0.6, 0.0], name)
+        if labels:
+            for name, x in X.items():
+                viz.add_label(scn, [x - 0.2, -0.6, 0.0], name)
+
+    reset()
+    return dict(m=m_ur, d=d_ur, tick=tick, reset=reset, panel=panel, decorate=decorate,
+                fig=fig, labels=X)
+
+
+def show_viewer():
+    import mujoco.viewer
+
+    sc = make_scene()
+    m_ur, d_ur = sc["m"], sc["d"]
+    tick, reset, panel, fig = sc["tick"], sc["reset"], sc["panel"], sc["fig"]
+    keys = viz.Keys()
+
+    def decorate(scn):
+        sc["decorate"](scn, v.opt, v.perturb)
 
     per_frame = 8
     frame_dt = per_frame * m_ur.opt.timestep
@@ -385,11 +407,61 @@ def show_viewer():
             viz.pace(frame_start, frame_dt)
 
 
+def scene_video(seconds: float = 8.0, fps: int = 30):
+    """The video on slide 21: the viewer's scene seen by four cameras, one per
+    use of MjSpec (the four cards on the slide). Saved to outputs/mjspec_scene.mp4."""
+    import mediapy
+    from PIL import Image, ImageDraw
+
+    sc = make_scene(sky=True)
+    m_ur, d_ur = sc["m"], sc["d"]
+    opt, pert = mujoco.MjvOption(), mujoco.MjvPerturb()
+    big, small = viz.font(24, bold=True), viz.font(19)
+    tiles = [  # title, lookat, distance, azimuth, elevation
+        ("Generate: terrain and a 7-link arm from loops", [-1.7, 0, 0.45], 2.35, 90, -14),
+        ("Attach: UR5e + Robotiq 2F-85", [-0.1, 0.3, 0.38], 1.15, 150, -14),
+        ("Design: best l1 = 0.25 m, l2 = 0.35 m", [X["design"] + 0.28, 0, 0.48], 1.0, 90, -10),
+        ("Randomize: new object every 2 s", [X["obj"], 0, 0.07], 0.55, 90, -24)]
+    cams = []
+    for _, look, dist, az, el in tiles:
+        c = mujoco.MjvCamera()
+        c.lookat[:], c.distance, c.azimuth, c.elevation = look, dist, az, el
+        cams.append(c)
+    frames = []
+    with mujoco.Renderer(m_ur, 360, 640) as r:
+        for k in range(int(seconds * fps) + 1):
+            while d_ur.time < k / fps - 1e-9:
+                sc["tick"]()
+            values = sc["panel"]()[1].split("\n")
+            notes = ["", f"gripper ctrl {d_ur.ctrl[6]:5.1f}  (0 open, 255 closed)",
+                     "reaching " + values[4].split("reaching ")[1], values[-1]]
+            canvas = Image.new("RGB", (1280, 720), (255, 255, 255))
+            for t, ((title, *_), cam, note) in enumerate(zip(tiles, cams, notes)):
+                r.update_scene(d_ur, cam)
+                sc["decorate"](r.scene, opt, pert, labels=False)
+                tile = Image.fromarray(r.render())
+                draw = ImageDraw.Draw(tile)
+                viz.text(draw, (14, 12), title, big)
+                if note:
+                    viz.text(draw, (14, 346), note, small, fill=(46, 78, 63), anchor="ls")
+                canvas.paste(tile, ((t % 2) * 640, (t // 2) * 360))
+            ImageDraw.Draw(canvas).line([(640, 0), (640, 720)], fill=(255, 255, 255), width=4)
+            ImageDraw.Draw(canvas).line([(0, 360), (1280, 360)], fill=(255, 255, 255), width=4)
+            frames.append(np.asarray(canvas))
+    frames += [frames[-1]] * fps
+    import shutil
+    if shutil.which("ffmpeg") is None:  # no ffmpeg on PATH: use the copy from pip (imageio-ffmpeg)
+        import imageio_ffmpeg
+        mediapy.set_ffmpeg(imageio_ffmpeg.get_ffmpeg_exe())
+    mediapy.write_video(OUT / "mjspec_scene.mp4", frames, fps=fps)
+    print(f"Saved {OUT / 'mjspec_scene.mp4'} ({len(frames)} frames at {fps} Hz)")
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-window", action="store_true",
                         help="terminal output and files only, no window")
     args = parser.parse_args()
+    scene_video()
     if not args.no_window:
         print("\nOpening the viewer: everything built with MjSpec, in one "
               "scene.")

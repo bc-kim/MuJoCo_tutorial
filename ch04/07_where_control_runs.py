@@ -1,4 +1,4 @@
-"""Lecture 4, slide 12: where the control code runs.
+"""Lecture 4, slide 23: where the control code runs.
 
 Three places to compute d.ctrl, tested with the same controller on the
 torque-controlled Panda (ctrl = joint torque in N*m, see panda_torque.py):
@@ -46,7 +46,7 @@ def controller(m, d):
     d.ctrl[:] = kp * (q_des - d.qpos) - kd * d.qvel
 
 
-# The same PD plus gravity/Coriolis compensation (slide 15): uses qfrc_bias.
+# The same PD plus gravity/Coriolis compensation (slide 28): uses qfrc_bias.
 def controller_bias(m, d):
     d.ctrl[:] = kp * (q_des - d.qpos) - kd * d.qvel + d.qfrc_bias
 
@@ -106,7 +106,7 @@ def main():
     print("Tiny at h = 2 ms: for most controllers the own loop is fine.")
 
     # ----------------------------------------------------------------------
-    # 2. The callback runs inside mj_step (slide 12 code)
+    # 2. The callback runs inside mj_step (slide 23 code)
     # ----------------------------------------------------------------------
     mujoco.set_mjcb_control(controller)
     try:
@@ -115,7 +115,7 @@ def main():
             mujoco.mj_step(m, d)
         print(f"\n[callback, 5 s] t = {d.time:.1f} s, q - q_des = "
               f"{np.array2string(d.qpos - q_des, precision=3)} rad")
-        print("The PD arm sags under gravity (joints 2 and 4 most): slide 14.")
+        print("The PD arm sags under gravity (joints 2 and 4 most): slide 26.")
     finally:
         mujoco.set_mjcb_control(None)
 

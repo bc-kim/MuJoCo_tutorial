@@ -1,13 +1,13 @@
-"""Lecture 6, slides 5-6: the actor, the critic, the advantage and PPO's clipping.
+"""Lecture 6, slides 9, 11, 12: the actor, the critic, the advantage and PPO's clipping.
 
 Looks inside a Stable-Baselines3 PPO model for the ReachEnv:
 
-  1. The two networks (slide 5): actor = observation -> mean action + spread,
+  1. The two networks (slide 9): actor = observation -> mean action + spread,
      critic = observation -> one number, the expected reward still to come.
   2. Exploration: sampling from the spread vs the deterministic action.
-  3. One round of collect / judge / nudge (slide 6), then measure how much
+  3. One round of collect / judge / nudge (slide 11), then measure how much
      each action's probability actually changed. The clip range of 0.2 is
-     the "about 20%" of slide 6.
+     the "about 20%" of slide 11.
   4. If 06_train_reach.py has been run: the spread after training.
 
 The script prints all four parts to the terminal, then opens a matplotlib
@@ -44,6 +44,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-window", action="store_true",
                         help="terminal output and saved plot only")
+    parser.add_argument("--model", default="fixed",
+                        help="run name of the trained policy for part 4, e.g. fixed_10m")
     args = parser.parse_args()
     if args.no_window:
         matplotlib.use("Agg")
@@ -54,7 +56,7 @@ def main():
     policy = model.policy
 
     # ----------------------------------------------------------------------
-    # 1. Two networks (slide 5)
+    # 1. Two networks (slide 9)
     # ----------------------------------------------------------------------
     print("=== 1. Actor and critic in SB3's MlpPolicy ===")
     print("actor : obs(17) -> policy_net -> action_net -> mean of 7 actions")
@@ -85,7 +87,7 @@ def main():
         std0 = dist0.distribution.stddev[0].numpy()
 
     # ----------------------------------------------------------------------
-    # 3. Collect, judge, nudge: one PPO iteration (slide 6)
+    # 3. Collect, judge, nudge: one PPO iteration (slide 11)
     # ----------------------------------------------------------------------
     print("\n=== 3. One PPO iteration: 8 envs x 256 steps = 2048 samples ===")
     model.learn(total_timesteps=2048)          # one collect + one update
@@ -114,9 +116,9 @@ def main():
     print("and train/approx_kl in the SB3 log).")
 
     # ----------------------------------------------------------------------
-    # 4. The spread after training (slide 5 notes)
+    # 4. The spread after training (slide 9 notes)
     # ----------------------------------------------------------------------
-    trained = OUT / "ppo_reach_fixed.zip"
+    trained = OUT / f"ppo_reach_{args.model}.zip"
     print("\n=== 4. Action spread (std) before and after training ===")
     print(f"  new policy    : {np.exp(policy.log_std.data.numpy()).round(2)}")
     if trained.exists():
@@ -127,8 +129,53 @@ def main():
         print("  (run 06_train_reach.py first to compare with a trained policy)")
     env.close()
 
+    # ----------------------------------------------------------------------
+    # 5. Judging one action with the trained critic (slide 12)
+    # ----------------------------------------------------------------------
+    if trained.exists():
+        judge_one_action(trained)
+
     plot_actor_critic(mean0, std0, adv, ratio, model.clip_range(1), trained,
                       show=not args.no_window)
+
+
+def judge_one_action(trained, seed=3):
+    """One episode of the trained policy with SAMPLED actions (as in training).
+    For every step: delta = r + gamma V(s') - V(s), the one-step advantage.
+    delta > 0: the action did better than the critic expected (PPO makes it
+    more likely); delta < 0: worse. PPO's GAE (lambda = 0.95) averages these
+    one-step deltas over the following steps; the idea is the same."""
+    pol = load_policy(trained)
+    net, vn, gamma = pol.model.policy, pol.vecnormalize, pol.model.gamma
+    env = make_reach_env()
+    obs, _ = env.reset(seed=seed)
+    torch.manual_seed(seed)
+
+    def value(o):
+        with torch.no_grad():
+            x = torch.as_tensor(vn.normalize_obs(o)[None], dtype=torch.float32)
+            return net.predict_values(x).item()
+
+    rows = []
+    while True:
+        v = value(obs)
+        obs2, r, term, trunc, _ = env.step(pol(obs, deterministic=False))
+        v2 = 0.0 if term else value(obs2)     # no future after a real ending
+        rows.append((r, v, v2, r + gamma * v2 - v))
+        obs = obs2
+        if term or trunc:
+            break
+    env.close()
+    d = np.array([x[3] for x in rows])
+    print(f"\n=== 5. Judging single actions with the trained critic (gamma = {gamma}) ===")
+    picks = [int(np.argmax(d[5:30] > 0)) + 5, int(np.argmax(d[5:30] < 0)) + 5]
+    for t in picks:
+        r, v, v2, dl = rows[t]
+        print(f"step {t}: reward r = {r:.3f}, critic V(s) = {v:.3f}, V(s') = {v2:.3f}")
+        print(f"   delta = r + gamma V(s') - V(s) = {r:.3f} + {gamma} x ({v2:.3f}) - ({v:.3f})"
+              f" = {dl:+.3f}  -> {'better' if dl > 0 else 'worse'} than expected")
+    print(f"episode of {len(rows)} steps: {np.mean(d > 0) * 100:.0f}% of the sampled actions"
+          f" better than expected; mean |delta| = {np.abs(d).mean():.3f}")
 
 
 # ==========================================================================

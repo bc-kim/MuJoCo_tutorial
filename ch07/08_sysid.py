@@ -1,4 +1,4 @@
-"""Lecture 7, slides 15-16: system identification, fit the model to the robot.
+"""Lecture 7, slides 30-31: system identification, fit the model to the robot.
 
 We have no real robot here, so a 'real' one is simulated: the same 2-joint
 arm with hidden parameters (armature, damping, friction loss) and encoder
@@ -152,7 +152,7 @@ def main():
     # without them the optimiser may try a negative damping.
     res = least_squares(residual, p0, bounds=(0, 1), diff_step=1e-3)
     p = res.x
-    print(f"\n=== Slide 16: one value for all joints "
+    print(f"\n=== Slide 31: one value for all joints "
           f"({res.nfev} replays, {time.perf_counter() - t0:.1f} s) ===")
     print(f"  armature {p[0]:.4f}, damping {p[1]:.4f}, "
           f"frictionloss {p[2]:.4f}")

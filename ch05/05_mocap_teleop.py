@@ -1,11 +1,11 @@
-"""Lecture 5, slides 9 and 19 (demo 1, run 3): mocap bodies and teleoperation.
+"""Lecture 5, slides 16 and 37 (demo 1, run 3): mocap bodies and teleoperation.
 
 A mocap body is moved by your code, not by physics; a weld equality
 constraint then pulls the hand toward it. No IK is needed.
 
-  1. The weld of slide 9 as written (no relpose) vs relpose="0 0 0 1 0 0 0".
+  1. The weld of slide 16 as written (no relpose) vs relpose="0 0 0 1 0 0 0".
   2. Tracking lag: the target moves on a circle, slowly and quickly.
-  3. Pick-and-place by moving the mocap target (slide 19, run 3).
+  3. Pick-and-place by moving the mocap target (slide 37, run 3).
      With a window: drag the orange target yourself, or press P to let the
      scripted path drive it. Without: the scripted path drives the target,
      the lift is checked and an MP4 is saved.
@@ -42,7 +42,7 @@ TCP_OFFSET = 0.1034    # the weld holds the HAND frame; the TCP is 10.34 cm
 def load(relpose=True):
     text = (HERE / "mocap_scene.xml").read_text()
     text = text.replace("PANDA_DIR", PANDA_DIR.as_posix())
-    if not relpose:                       # exactly the weld of slide 9
+    if not relpose:                       # exactly the weld of slide 16
         text = text.replace(' relpose="0 0 0 1 0 0 0"', "")
     return mujoco.MjModel.from_xml_string(text)
 
@@ -65,7 +65,7 @@ def step(m, d):
 
 
 def part1_relpose():
-    print("=== 1. Slide-9 weld with and without relpose ===")
+    print("=== 1. Slide-13 weld with and without relpose ===")
     for relpose in (False, True):
         m = load(relpose)
         d = mujoco.MjData(m)
@@ -73,13 +73,13 @@ def part1_relpose():
         while d.time < 2.0:
             step(m, d)
         gap = np.linalg.norm(d.xpos[hand] - d.mocap_pos[0])
-        name = 'relpose="0 0 0 1 0 0 0"' if relpose else "slide 9 (no relpose)"
+        name = 'relpose="0 0 0 1 0 0 0"' if relpose else "slide 16 (no relpose)"
         print(f"{name:26}: hand is {gap * 1e3:6.1f} mm from the target "
               f"after 2 s")
     print("Without relpose the weld keeps the hand-target offset of the")
     print("model's reference pose qpos0 (arm straight up), so the hand never")
     print("reaches the target.")
-    print("Also: slide 9 sets d.mocap_quat[0] = [1, 0, 0, 0]. With relpose")
+    print("Also: slide 16 sets d.mocap_quat[0] = [1, 0, 0, 0]. With relpose")
     print("identity this asks the hand to point UP; for a top-down grasp use")
     print(f"the hand's home orientation instead, e.g. {np.round(d.mocap_quat[0], 4)}.")
 

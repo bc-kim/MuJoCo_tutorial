@@ -1,4 +1,4 @@
-"""Lecture 4, slides 3-5: how an actuator turns ctrl into force.
+"""Lecture 4, slides 7-9: how an actuator turns ctrl into force.
 
 Every MuJoCo actuator computes the same formula
 
@@ -47,9 +47,9 @@ m = mujoco.MjModel.from_xml_path(str(HERE / "actuators.xml"))
 d = mujoco.MjData(m)
 
 # --------------------------------------------------------------------------
-# 1. What each shortcut element writes into gainprm / biasprm (slides 3-4)
+# 1. What each shortcut element writes into gainprm / biasprm (slides 7-8)
 # --------------------------------------------------------------------------
-print("=== 1. gain and bias of each actuator (slide 4 table) ===")
+print("=== 1. gain and bias of each actuator (slide 8) ===")
 print(f"{'name':9} {'gain':>6} {'b0':>6} {'b1':>7} {'b2':>7} {'gear':>5}  ctrlrange")
 for i in range(m.nu):
     a = m.actuator(i)
@@ -101,7 +101,7 @@ for i in range(m2.nu):
 print("Identical numbers: the shortcut only saves typing.")
 
 # --------------------------------------------------------------------------
-# 4. ctrlrange clamps silently, every step (slide 5)
+# 4. ctrlrange clamps silently, every step (slide 9)
 # --------------------------------------------------------------------------
 print("\n=== 4. ctrl outside ctrlrange is clamped silently ===")
 mujoco.mj_resetData(m, d)
@@ -110,7 +110,7 @@ mujoco.mj_step(m, d)
 print(f"wrote ctrl = 5.0 -> after mj_step: d.ctrl[0] = {d.ctrl[0]:.1f}, "
       f"actuator_force = {d.actuator_force[0]:.1f}, "
       f"qfrc_actuator = {d.qfrc_actuator[0]:.1f} N*m")
-# NOTE (slide 5 notes, slide 21): MuJoCo does NOT overwrite d.ctrl with the
+# NOTE (slide 9 notes, slide 39): MuJoCo does NOT overwrite d.ctrl with the
 # clamped value; it clamps internally when it computes the force. Printing
 # d.ctrl after the step shows 5.0, so it does not reveal the clamping. Look
 # at d.actuator_force (or clip yourself with m.actuator_ctrlrange) instead.

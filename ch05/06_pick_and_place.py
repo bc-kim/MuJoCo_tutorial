@@ -1,16 +1,16 @@
-"""Lecture 5, slides 10-12 and 19 (demo 1, run 1): pick-and-place with a Panda.
+"""Lecture 5, slides 18-22 and 37 (demo 1, run 1): pick-and-place with a Panda.
 
-The scripted state machine of slide 12 on the Menagerie Franka Panda:
+The scripted state machine of slide 22 on the Menagerie Franka Panda:
 
     approach -> descend -> close -> lift -> move -> place -> release -> retreat
 
-Each state: solve IK on a planning copy d_plan (slide 6/8), then walk the
+Each state: solve IK on a planning copy d_plan (slides 12/15), then walk the
 position actuators to the answer along a straight line in joint space
 (interpolate), stepping the real simulation d. Contact forces between the
 fingers and the box are printed during close and lift (speaker notes), and
 the script checks at the end whether the grasp and the placement worked.
 
-Grasp settings (slide 10) are set in pick_place_scene.xml / panda_scene.py:
+Grasp settings (slide 18) are set in pick_place_scene.xml / panda_scene.py:
 elliptic cone, impratio 10, condim 4 and friction 1 on the fingertip pads.
 
 Viewer (default): the run in real time with contact points and forces.
@@ -43,13 +43,13 @@ from panda_scene import (CLOSED, DOWN, OPEN, OUT, finger_forces, interpolate,
                          load_model, make_camera, reset_home, save_video,
                          solve_ik_pose)
 
-STEPS = 300        # interpolation points per state (slide 12)
+STEPS = 300        # interpolation points per state (slide 22)
 NSTEP = 5          # physics steps per point: 5 x 2 ms = 10 ms -> 3 s per state
 
 
 def pick_and_place(m, d=None, grasp_offset=(0.0, 0.0, 0.0), hold_steps=100,
                    on_step=None, verbose=True, on_state=None):
-    """Run the slide-12 state machine once. Returns a log dict.
+    """Run the slide-22 state machine once. Returns a log dict.
 
     grasp_offset  shifts the grasp point from the box centre (used in 07).
     hold_steps    extra interpolation points spent holding the box in the
@@ -69,12 +69,12 @@ def pick_and_place(m, d=None, grasp_offset=(0.0, 0.0, 0.0), hold_steps=100,
     obj = d.body("box").xpos.copy()
     goal = m.site("goal").pos.copy()
     at_obj = obj + np.asarray(grasp_offset)
-    above_obj = at_obj + [0, 0, 0.10]                 # 10 cm above (slide 11)
+    above_obj = at_obj + [0, 0, 0.10]                 # 10 cm above (slide 21)
     at_goal = np.array([goal[0], goal[1], obj[2]]) + [0, 0, grasp_offset[2]]
     above_goal = at_goal + [0, 0, 0.10]
 
-    # Slide 12. Two additions: "hold" (pause in the air to watch for slip)
-    # and "retreat" (slide 11: "open the gripper and retreat upward"), which
+    # Slide 22. Two additions: "hold" (pause in the air to watch for slip)
+    # and "retreat" (slide 21: "open the gripper and retreat upward"), which
     # the slide's list leaves out.
     waypoints = [("approach", above_obj, OPEN), ("descend", at_obj, OPEN),
                  ("close", at_obj, CLOSED), ("lift", above_obj, CLOSED),
@@ -96,11 +96,11 @@ def pick_and_place(m, d=None, grasp_offset=(0.0, 0.0, 0.0), hold_steps=100,
         # arm is (speaker notes). The running simulation d is not touched.
         mujoco.mj_copyData(d_plan, m, d)
         # The slide calls solve_ik(m, d_plan, pose, ee), the position-only IK
-        # of slide 6. Here that tilts the gripper and a finger lands on top
-        # of the box, so we use the 6-D version of slide 8 (position + DOWN).
+        # of slide 12. Here that tilts the gripper and a finger lands on top
+        # of the box, so we use the 6-D version of slide 15 (position + DOWN).
         q_goal, _, _ = solve_ik_pose(m, d_plan, pose, DOWN, ee)
         n = hold_steps if name == "hold" else STEPS
-        # Two changes from slide 12:
+        # Two changes from slide 22:
         # * the slide passes the whole q_goal (all nq = 16 entries: arm,
         #   fingers and the box's free joint); the arm needs only q_goal[:7].
         # * the slide starts the line at d.qpos[:7], the measured angles.
@@ -147,7 +147,7 @@ def pick_and_place(m, d=None, grasp_offset=(0.0, 0.0, 0.0), hold_steps=100,
 
 
 def check(log, verbose=True):
-    """Slide 11, state 'Check': did it work? Returns a dict of numbers."""
+    """Slide 21, state 'Check': did it work? Returns a dict of numbers."""
     z0 = log["z0"]
     carry = np.isin(log["state"], ["lift", "hold", "move"])
     in_air = np.isin(log["state"], ["hold", "move"])
@@ -343,7 +343,7 @@ def show_viewer(m, speed):
     with mujoco.viewer.launch_passive(m, d, key_callback=keys,
                                       show_left_ui=False,
                                       show_right_ui=False) as v:
-        # Show contact points and forces (slide 19 notes).
+        # Show contact points and forces (slide 37 notes).
         v.opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTPOINT] = True
         v.opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTFORCE] = True
         v.cam.lookat[:] = [0.4, -0.15, 0.0]

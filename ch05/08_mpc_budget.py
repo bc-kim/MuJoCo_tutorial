@@ -1,4 +1,4 @@
-"""Lecture 5, slide 14: why sampling MPC needs a fast simulator.
+"""Lecture 5, slide 26: why sampling MPC needs a fast simulator.
 
 The slide's budget:  32 candidates x 100 steps (0.5 s at h = 5 ms)
                      x 50 replans per second = 160,000 steps/s
@@ -61,7 +61,7 @@ def main():
                         help="terminal output and PNG only, no window")
     args = parser.parse_args()
 
-    print("=== Slide 14 arithmetic ===")
+    print("=== Slide 26 arithmetic ===")
     h = 0.005
     nstep = int(round(HORIZON_S / h))
     per_plan = N_CAND * nstep
@@ -107,10 +107,10 @@ def plot(threads, results, ncpu, show):
         ax2.plot(threads, [t * 1e3 for t in times], "o-", label=label)
     need = N_CAND * int(round(HORIZON_S / 0.005)) * RATE
     ax1.axhline(need, color="k", ls="--", lw=1)
-    ax1.text(threads[0], need * 1.1, f"slide budget {need:,} steps/s",
-             fontsize=9)
+    ax1.text(threads[0], need * 0.96, f"slide budget {need:,} steps/s",
+             fontsize=9, va="top")
     ax1.set(xlabel="threads", ylabel="simulation steps per second",
-            yscale="log", title="Throughput of mujoco.rollout (Panda + box)")
+            ylim=(0, None), title="Throughput of mujoco.rollout (Panda + box)")
     ax2.axhline(1e3 / RATE, color="k", ls="--", lw=1)
     ax2.text(threads[-1], 1e3 / RATE * 1.05,
              f"{1e3 / RATE:.0f} ms = {RATE} Hz replanning", ha="right",
@@ -119,12 +119,11 @@ def plot(threads, results, ncpu, show):
             title=f"One plan: {N_CAND} rollouts over {HORIZON_S} s")
     ax1.yaxis.set_major_formatter(
         matplotlib.ticker.FuncFormatter(lambda y, _: f"{y:,.0f}"))
-    ax1.yaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
     for ax in (ax1, ax2):
         ax.set_xticks(threads)
         ax.grid(alpha=0.3)
     ax2.legend(fontsize=8)
-    fig.suptitle(f"Slide 14: is the simulator fast enough? ({ncpu} logical "
+    fig.suptitle(f"Slide 26: is the simulator fast enough? ({ncpu} logical "
                  "CPUs, noisy timings)", fontsize=10)
     fig.tight_layout()
     OUT.mkdir(exist_ok=True)

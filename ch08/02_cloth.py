@@ -1,6 +1,6 @@
-"""Lecture 8, slides 7-9: a cloth with flexcomp.
+"""Lecture 8, slides 12, 13 and 17: a cloth with flexcomp.
 
-The model in cloth.xml is the slide-7 cloth (24 x 24 points, edge equality,
+The model in cloth.xml is the slide-12 cloth (24 x 24 points, edge equality,
 no self-collision), dropped onto a sphere.
 
   1. Drape            the slide's cloth falls onto a ball: how much it stretches
@@ -111,7 +111,7 @@ def main():
     # 1. The slide's cloth draped over a ball
     # ----------------------------------------------------------------------
     m = load()
-    print("=== 1. Slide-7 cloth dropped on a ball (2 s) ===")
+    print("=== 1. Slide-12 cloth dropped on a ball (2 s) ===")
     print(f"points {m.nflexvert}, triangles {m.flex_elemnum[0]}, edges "
           f"{m.flex_edgenum[0]}, DOFs nv = {m.nv}, edge-equality rows "
           "= one per edge")
@@ -120,7 +120,7 @@ def main():
     print("  (real-time factors are noisy: other jobs share the CPU)")
 
     # ----------------------------------------------------------------------
-    # 2. Self-collision cost (slide 7: "off here for speed")
+    # 2. Self-collision cost (slide 12: "off here for speed")
     # ----------------------------------------------------------------------
     print("\n=== 2. Self-collision: none vs auto (2 s each) ===")
     for mode in ["none", "auto"]:
@@ -154,7 +154,7 @@ def main():
     print("  A stiffer solref (time constant ~2 x timestep) keeps it cloth-like.")
 
     # ----------------------------------------------------------------------
-    # 4. Elasticity with thickness (slides 7-8)
+    # 4. Elasticity with thickness (slides 12-13)
     # ----------------------------------------------------------------------
     print("\n=== 4. <elasticity> for cloth (young 5e4 Pa, poisson 0.3, "
           "thickness 1 mm, 2 s) ===")

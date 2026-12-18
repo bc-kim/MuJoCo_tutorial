@@ -1,6 +1,6 @@
 <mujoco model="panda mocap teleoperation">
   <!--
-    Lecture 5, slide 9: a mocap body and a weld that pulls the hand to it.
+    Lecture 5, slide 16: a mocap body and a weld that pulls the hand to it.
     Same Panda, box and goal as pick_place_scene.xml (PANDA_DIR is replaced
     by panda_scene.py at load time).
   -->
@@ -9,7 +9,7 @@
   <option cone="elliptic" impratio="10"/>
 
   <worldbody>
-    <!-- Slide 9: a mocap body is moved by your code, not by physics.
+    <!-- Slide 16: a mocap body is moved by your code, not by physics.
          contype/conaffinity 0: the marker never collides with anything. -->
     <body name="target" mocap="true" pos="0.5 0 0.4">
       <geom type="sphere" size=".02" contype="0"
@@ -26,7 +26,7 @@
   </worldbody>
 
   <equality>
-    <!-- Slide 9 writes <weld body1="target" body2="hand"/>. Without relpose,
+    <!-- Slide 16 writes <weld body1="target" body2="hand"/>. Without relpose,
          MuJoCo keeps the relative pose the two bodies have in the model's
          reference configuration (qpos0, all joints at 0: arm pointing straight
          up), so the hand would follow the target with a fixed offset of about

@@ -1,4 +1,4 @@
-"""Lecture 1, slide 21: demo, the falling box against the analytic answer.
+"""Lecture 1, slide 37: demo, the falling box against the analytic answer.
 
     z(t) = z0 - 1/2 g t^2       (valid until the box touches the floor)
 
@@ -29,6 +29,8 @@ from pathlib import Path
 import matplotlib
 import mujoco
 import numpy as np
+
+import viz  # noqa: F401  (closing the viewer window waits until it is gone)
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -190,12 +192,12 @@ def formula_z(g, t):
     return max(Z0 - 0.5 * g * t * t, HALF)
 
 
-def make_figure(title, xr, yr, flg_extend=1):
+def make_figure(title, xr, yr, flg_extend=1, grid=(4, 4)):
     fig = mujoco.MjvFigure()
     mujoco.mjv_defaultFigure(fig)
     fig.title = title
     fig.xlabel = "time [s]"
-    fig.gridsize[:] = [4, 4]
+    fig.gridsize[:] = grid             # limits are rounded out to whole ticks
     fig.range[0] = xr
     fig.range[1] = yr
     fig.flg_extend = flg_extend
@@ -230,8 +232,8 @@ def show_viewer(speed: float):
                            d=mujoco.MjData(mw), impact=None, sink=0.0))
 
     # Live plots: height of every box and the two formulas; impact zoom.
-    fig_z = make_figure("height z [m]", [0, T_END], [0, 1.05])
-    fig_i = make_figure("impact: z - 0.1 [mm]", [0.35, 0.75], [-40, 40], 0)
+    fig_z = make_figure("height z [m]", [0, T_END], [0, 1], grid=(4, 3))
+    fig_i = make_figure("impact: z - 0.1 [mm]", [0.3, 0.8], [-40, 40], 0, grid=(6, 5))
     for i, w in enumerate(worlds):
         fig_z.linergb[i] = w["rgb"]
         fig_z.linename[i] = w["name"]
@@ -363,6 +365,8 @@ def show_viewer(speed: float):
                 status = "PAUSED"
             else:
                 status = f"running {speed:g}x"
+            if not v.is_running():   # window closed: the call would wait forever
+                break
             v.set_texts([
                 (font, grid.mjGRID_TOPLEFT, *live_panel()),
                 (font, grid.mjGRID_BOTTOMLEFT,
@@ -375,6 +379,8 @@ def show_viewer(speed: float):
             if vp is not None and vp.width > 0:
                 w_, h_ = vp.width // 4, vp.height // 4
                 x_ = vp.left + vp.width - w_
+                if not v.is_running():   # window closed: the call would wait forever
+                    break
                 v.set_figures([
                     (mujoco.MjrRect(x_, vp.bottom + h_, w_, h_), fig_z),
                     (mujoco.MjrRect(x_, vp.bottom, w_, h_), fig_i),

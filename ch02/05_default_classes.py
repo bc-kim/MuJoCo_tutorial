@@ -1,15 +1,15 @@
-"""Lecture 2, slides 9 and 15: default classes, visual vs collision geoms.
+"""Lecture 2, slides 16 and 26: default classes, visual vs collision geoms.
 
-Uses arm_classes.xml (the slide 9 classes on a two-link arm):
+Uses arm_classes.xml (the slide 16 classes on a two-link arm):
   1. which values each joint and geom got from its class
   2. change damping for the whole arm in one line, then recompile
-  3. which geoms can collide (the contype/conaffinity rule of slide 15)
+  3. which geoms can collide (the contype/conaffinity rule of slide 26)
   4. render the visual group (2) and the collision group (3) separately,
      as the viewer does when you toggle the groups
 
 Then a MuJoCo viewer shows three copies of the arm side by side, all
 spinning about j1 from the same start:
-    left    the slide 9 text as printed: the visual geom is a sphere
+    left    the visual class without type="mesh": the visual geom is a sphere
     middle  arm_classes.xml (damping 1), with a ball dropped on it
     right   the same file with ONE edit, damping="5" in class "arm"
 Visual geoms (group 2) are grey, collision geoms (group 3) red and
@@ -42,15 +42,15 @@ XML = HERE / "arm_classes.xml"
 m = mujoco.MjModel.from_xml_path(str(XML))
 
 # --------------------------------------------------------------------------
-# 0. The slide 9 visual class as printed (without type="mesh")
+# 0. The visual class without type="mesh" (the pitfall card on slide 16)
 # --------------------------------------------------------------------------
-print("=== 0. Slide version of the visual class ===")
+print("=== 0. The visual class with and without type=\"mesh\" (slide 16) ===")
 xml_text = XML.read_text(encoding="utf-8")
 slide_text = xml_text.replace('<geom type="mesh" contype="0"', '<geom contype="0"')
 ms = mujoco.MjModel.from_xml_string(slide_text)
-print(f"without type=\"mesh\" (slide): visual geom type = "
+print(f"without type=\"mesh\"       : visual geom type = "
       f"{mujoco.mjtGeom(ms.geom_type[1]).name}, size = {ms.geom_size[1].round(4)}")
-print(f"with    type=\"mesh\" (fixed): visual geom type = "
+print(f"with    type=\"mesh\"       : visual geom type = "
       f"{mujoco.mjtGeom(m.geom_type[1]).name}")
 print("A geom that names a mesh but keeps the default type is a primitive "
       "fitted to the mesh, not the mesh.\n")
@@ -72,7 +72,7 @@ print("Classes nest: 'visual' and 'collision' inherit the joint settings "
       "of 'arm'.")
 
 # --------------------------------------------------------------------------
-# 2. Change damping for the whole arm in one line (slide 9)
+# 2. Change damping for the whole arm in one line (slide 16)
 # --------------------------------------------------------------------------
 print("\n=== 2. One line changes every joint in the class ===")
 # In the XML file: one attribute in the "arm" class.
@@ -90,7 +90,7 @@ print(f"MjSpec find_default('arm') edit after loading: dof_damping = "
       f"{spec.compile().dof_damping}  (unchanged)")
 
 # --------------------------------------------------------------------------
-# 3. Which pairs of geoms are tested for collision (slide 15)
+# 3. Which pairs of geoms are tested for collision (slide 26)
 # --------------------------------------------------------------------------
 print("\n=== 3. The contype / conaffinity rule ===")
 print("A and B collide <=> (contype_A & conaffinity_B) or "
@@ -258,7 +258,7 @@ def show_viewer():
                 (viz.FONT, viz.GRID.mjGRID_TOPRIGHT, *contact_panel()),
                 (viz.FONT, viz.GRID.mjGRID_BOTTOMLEFT,
                  *viz.help_panel(keys, reset_text="start again",
-                                 extra=[("left", "slide 9 text: visual geom "
+                                 extra=[("left", "no type=\"mesh\": visual geom "
                                          "is a sphere"),
                                         ("keys 2 / 3", "visual / collision "
                                          "group on or off"),

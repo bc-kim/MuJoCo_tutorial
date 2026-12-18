@@ -1,13 +1,14 @@
-"""Lecture 5, slide 8: adding orientation to the IK target.
+"""Lecture 5, slide 15: adding orientation to the IK target.
 
   1. "Never subtract angles": an error across +-180 deg, quaternion vs angles.
   2. The slide's quaternion error code, checked against a known rotation.
-  3. Position-only IK (slide 6) vs 6-D IK (slide 8) for a grasp pose: the
+  3. Position-only IK (slide 12) vs 6-D IK (slide 15) for a grasp pose: the
      position-only answer reaches the point but tilts the gripper.
   4. Weighting the rows: metres vs radians.
 
-The script prints everything to the terminal first, then opens a MuJoCo
-viewer where both IKs run side by side, one iteration at a time, from the
+The script prints everything to the terminal first and saves the slide-15
+picture outputs/ik_orientation.png (position only vs 6-D), then opens a
+MuJoCo viewer where both IKs run side by side, one iteration at a time, from the
 home pose: the solid arm is the 6-D IK (position + orientation), the orange
 ghost the position-only IK. Coordinate frames (x red, y green, z blue) are
 drawn at the target and at both tool centre points, with the approach axis
@@ -17,7 +18,7 @@ Plots: angle error and log10 position error per iteration.
   Backspace restart, Enter change the orientation row weight.
 
 Run:   python 04_ik_orientation.py
-       python 04_ik_orientation.py --no-window    (terminal output only)
+       python 04_ik_orientation.py --no-window    (terminal output and the picture)
 macOS: mjpython 04_ik_orientation.py
 """
 
@@ -65,9 +66,9 @@ print(f"Quaternion error:  {np.rad2deg(w[2]):8.1f} deg about z   (w = {w})")
 print("Subtracting angles would turn the wrist almost a full circle.")
 
 # --------------------------------------------------------------------------
-# 2. Slide-8 code: check the sign and frame of w
+# 2. Slide-15 code: check the sign and frame of w
 # --------------------------------------------------------------------------
-print("\n=== 2. Slide-8 error code on the Panda's tcp site ===")
+print("\n=== 2. Slide-15 error code on the Panda's tcp site ===")
 m = load_model()
 d = mujoco.MjData(m)
 ee = m.site("tcp").id
@@ -183,8 +184,8 @@ def show_viewer():
     def iterate():
         if st["it"] >= ITERS:
             return
-        solve_ik(m, d3, target_pos, ee, iters=1)                  # slide 6
-        solve_ik_pose(m, d6, target_pos, DOWN, ee, iters=1,       # slide 8
+        solve_ik(m, d3, target_pos, ee, iters=1)                  # slide 12
+        solve_ik_pose(m, d6, target_pos, DOWN, ee, iters=1,       # slide 15
                       rot_weight=WEIGHTS[st["w"]])
         st["it"] += 1
         record()
@@ -253,6 +254,45 @@ def show_viewer():
             ], [fig_p, fig_a])
             viz.pace(frame_start, frame_dt)
 
+
+def orientation_picture():
+    """The picture on slide 18: the two answers of section 3 side by side,
+    position-only (left) and position + orientation (right), with the tcp
+    frame (blue axis = approach) and the target. Saved to
+    outputs/ik_orientation.png."""
+    from PIL import Image, ImageDraw
+    from panda_scene import OUT, make_camera
+    m.vis.global_.offwidth, m.vis.global_.offheight = 1280, 720
+    poses = []
+    dd = mujoco.MjData(m)
+    reset_home(m, dd)
+    solve_ik(m, dd, target_pos, ee)
+    mujoco.mj_forward(m, dd)
+    poses.append(("position only", dd, f"approach tilted {tilt_deg(dd):.0f}° from straight down"))
+    d6 = mujoco.MjData(m)
+    reset_home(m, d6)
+    solve_ik_pose(m, d6, target_pos, DOWN, ee)
+    mujoco.mj_forward(m, d6)
+    poses.append(("position + orientation (6-D)", d6, f"approach tilted {tilt_deg(d6):.0f}°"))
+    cam = make_camera(lookat=(0.25, 0.3, 0.25), distance=1.25, azimuth=150, elevation=-18)
+    canvas = Image.new("RGB", (1280, 720), (255, 255, 255))
+    with mujoco.Renderer(m, 716, 636) as r:
+        for i, (title, dk, note) in enumerate(poses):
+            r.update_scene(dk, cam)
+            viz.add_sphere(r.scene, target_pos, 0.02, (0.2, 0.9, 0.3, 1))
+            viz.add_frame(r.scene, dk.site_xpos[ee], dk.site_xmat[ee].reshape(3, 3), length=0.12, width=0.006)
+            tile = Image.fromarray(r.render())
+            draw = ImageDraw.Draw(tile)
+            viz.text(draw, (18, 18), title, viz.font(28, bold=True))
+            viz.text(draw, (18, 690), note, viz.font(25), fill=(46, 78, 63), anchor="ls")
+            canvas.paste(tile, (i * 640 + 2, 2))
+    OUT.mkdir(exist_ok=True)
+    png = OUT / "ik_orientation.png"
+    canvas.save(png)
+    print(f"Saved {png}")
+
+
+orientation_picture()
 
 if not args.no_window:
     print("\nOpening the viewer (close it to quit).")

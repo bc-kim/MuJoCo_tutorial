@@ -1,6 +1,7 @@
 <mujoco model="cable">
-  <!-- Lecture 8, slide 10: a cable as a one-dimensional flex.
-       The <option> and <flexcomp> lines are exactly the slide's. Added: a
+  <!-- Lecture 8, slide 19: a cable as a one-dimensional flex.
+       The <option> and <flexcomp> lines are exactly those of the first version of slide 19
+(the slide now adds <edge equality="true" solref="0.003 1"/>). Added: a
        floor, a light and a colour. See 03_cable.py: as written, this cable
        has no stretching stiffness; add <edge equality="true"/>. -->
   <option integrator="discrete"/>

@@ -1,12 +1,12 @@
-"""Lecture 3, slides 11 and 13: why the time step matters.
+"""Lecture 3, slides 27 and 29: how large the time step can be.
 
-Slide 11 example: a 10 g part on a spring with k = 1e4 N/m.
+Slide 27 example: a 10 g part on a spring with k = 1e4 N/m.
     omega = sqrt(k / m) = 1000 rad/s, and semi-implicit Euler is stable only
     while h * omega < 2, so h must stay below 2 ms.
 
 Part 1  sweep h around 2 ms with every integrator and watch the amplitude.
 Part 2  the halving test (rule of thumb) on the falling box from Lecture 1.
-Part 3  slide 13: set timestep and integrator in MJCF and from Python, and
+Part 3  slide 29: set timestep and integrator in MJCF and from Python, and
         measure the real-time factor as h shrinks.
 
 After the terminal output, a viewer shows six copies of the spring side by
@@ -34,7 +34,7 @@ HERE = Path(__file__).parent
 OUT = HERE / "outputs"
 OUT.mkdir(exist_ok=True)
 
-# Slide 13, left: the option element in the MJCF file. The spring is a slide
+# Slide 29, left: the option element in the MJCF file. The spring is a slide
 # joint with stiffness k; gravity is off so only the spring acts.
 SPRING_XML = """
 <mujoco>
@@ -60,7 +60,7 @@ T_END = 0.2        # 200 periods of 2*pi/1000 s ~ 32 oscillations
 def run_spring(h, integrator):
     """Return t, x and the time of blow-up (or None)."""
     m = mujoco.MjModel.from_xml_string(SPRING_XML)
-    m.opt.timestep = h                       # slide 13, right: from Python
+    m.opt.timestep = h                       # slide 29, right: from Python
     m.opt.integrator = integrator
     d = mujoco.MjData(m)
     d.qpos[0] = X0
@@ -146,7 +146,7 @@ def main():
     print("impact; once halving no longer changes it, h is small enough.")
 
     # ----------------------------------------------------------------------
-    # 3. Real-time factor against h (slide 13, bottom line)
+    # 3. Real-time factor against h (slide 29, bottom line)
     # ----------------------------------------------------------------------
     print("\n=== 3. Real-time factor of the falling box (noisy: shared CPU) ===")
     for h in [0.004, 0.002, 0.001, 0.0005]:

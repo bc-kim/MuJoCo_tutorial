@@ -1,4 +1,4 @@
-"""Lecture 5, slides 10 and 19 (demo 1, run 2): contact settings for a stable grasp.
+"""Lecture 5, slides 18 and 37 (demo 1, run 2): contact settings for a stable grasp.
 
 The pick-and-place of 06 is repeated with different contact settings:
 
@@ -6,7 +6,7 @@ The pick-and-place of 06 is repeated with different contact settings:
   condim 3              no torsional friction at the pads
   pyramidal             pyramidal cone (impratio 10 kept)
   pyramidal, impratio 1 pyramidal cone and the default impratio
-  run 2 of slide 19     pyramidal cone and condim 3
+  run 2 of slide 37     pyramidal cone and condim 3
   run 2 + impratio 1    pyramidal cone, condim 3 and the default impratio
 
 each with two grasps:
@@ -16,7 +16,7 @@ each with two grasps:
 
 The box is held 3 s in the air before it is moved, to show slow creep.
 
-Last part: the gripper row of slide 10, "squeeze is set by the limit, not
+Last part: the gripper row of slide 18, "squeeze is set by the limit, not
 the target", checked on the Menagerie gripper actuator.
 
 The script prints the tables, saves a plot and an MP4 to outputs/ and then
@@ -53,7 +53,7 @@ from panda_scene import OUT, load_model, make_camera, save_video
 pp = importlib.import_module("06_pick_and_place")
 
 VARIANTS = {
-    "baseline (slide 10)": dict(),
+    "baseline (slide 18)": dict(),
     "condim 3": dict(pad_condim=3),
     "pyramidal": dict(cone="pyramidal"),
     "pyramidal, impratio 1": dict(cone="pyramidal", impratio=1),
@@ -130,7 +130,7 @@ def main():
     # ----------------------------------------------------------------------
     # 2. Gripper force: limit or gain?
     # ----------------------------------------------------------------------
-    print("\n=== 2. What sets the squeeze? (slide 10, gripper row) ===")
+    print("\n=== 2. What sets the squeeze? (slide 18, gripper row) ===")
     print(f"{'gripper servo':38} {'finger force [N]':>17}")
     for label, kp, kv, lim in [
             ("Menagerie: kp 100 N/m, limit 100 N", 100, 10, 100),
@@ -165,7 +165,7 @@ def main():
     print(f"\nSaved {png}")
 
     # ----------------------------------------------------------------------
-    # Video: slide 19 run 2 with the off-centre grasp
+    # Video: slide 37 run 2 with the off-centre grasp
     # ----------------------------------------------------------------------
     m = load_model(**VARIANTS["run 2: pyramidal + condim 3"])
     frames, fps = [], 30
@@ -191,7 +191,7 @@ def main():
 # Viewer: replay two runs side by side
 # ==========================================================================
 OFFSET = np.array([0.0, 1.0, 0.0])      # the right world, shifted along +y
-BASE = "baseline (slide 10)"
+BASE = "baseline (slide 18)"
 
 
 def show_viewer(models, logs, results, trajs, speed):

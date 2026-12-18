@@ -1,4 +1,4 @@
-"""Lecture 3, slide 6: stage 5, how constraint forces are found.
+"""Lecture 3, slide 13: stage 5, how constraint forces are found.
 
 MuJoCo solves for all contact, friction and limit forces together, as one
 convex optimization. Three algorithms are available (m.opt.solver):
@@ -9,7 +9,7 @@ convex optimization. Three algorithms are available (m.opt.solver):
 
 Because the problem is convex, it has one answer: all three solvers should
 find the same constraint forces for the same state. This script checks that on
-the slide-21 scene (a stack of boxes and a gripper holding a cylinder), and
+the slide-44 scene (a stack of boxes and a gripper holding a cylinder), and
 compares iteration counts and time per step.
 
 After the terminal output, a viewer runs the scene three times side by side,

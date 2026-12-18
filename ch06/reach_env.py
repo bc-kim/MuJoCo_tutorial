@@ -1,7 +1,7 @@
-"""Lecture 6, slides 10, 11, 17, 18: a custom Gymnasium environment for a 7-joint arm.
+"""Lecture 6, slides 18, 19, 26, 27: a custom Gymnasium environment for a 7-joint arm.
 
-ReachEnv wraps arm.xml as a Gymnasium environment. It is the slide 10 sketch,
-filled in so that it runs, plus the domain randomization of slides 17 and 18:
+ReachEnv wraps arm.xml as a Gymnasium environment: the code of slide 18 (shortened
+there), plus the domain randomization of slides 26 and 27:
 
   observation  7 joint angles + 7 joint velocities + 3 goal coordinates = 17
   action       7 target joint angles (position actuators), ctrlrange of arm.xml
@@ -10,7 +10,7 @@ filled in so that it runs, plus the domain randomization of slides 17 and 18:
   truncated    5 s of simulated time have passed (we stopped watching)
 
 With randomize=True every reset draws new link masses, motor strengths and an
-action delay, and the observation gets encoder noise (slides 15-18).
+action delay, and the observation gets encoder noise (slides 23, 25-27).
 
 The test-condition arguments (mass_scale, strength_scale, push_force,
 delay_steps) are used by 09_compare_dr.py to test a trained policy on a
@@ -33,7 +33,7 @@ ARM_XML = HERE / "arm.xml"
 FRAME_SKIP = 10        # 10 physics steps of 2 ms = one policy step of 20 ms (50 Hz)
 EPISODE_TIME = 5.0     # [s] time limit -> truncated
 SUCCESS_DIST = 0.01    # [m] goal reached -> terminated
-MAX_DELAY = 2          # action delay of 0, 1 or 2 policy steps (0-40 ms), slide 18
+MAX_DELAY = 2          # action delay of 0, 1 or 2 policy steps (0-40 ms), slide 27
 
 
 class ReachEnv(gym.Env):
@@ -42,7 +42,7 @@ class ReachEnv(gym.Env):
     def __init__(self, randomize=False, render_mode=None,
                  mass_scale=1.0, strength_scale=1.0, push_force=0.0,
                  delay_steps=0):
-        # --- slide 10: load the model, define the spaces --------------------
+        # --- slide 18: load the model, define the spaces --------------------
         self.m = mujoco.MjModel.from_xml_path(str(ARM_XML))
         self.d = mujoco.MjData(self.m)
         lo, hi = self.m.actuator_ctrlrange.T
@@ -61,7 +61,7 @@ class ReachEnv(gym.Env):
         self.push_force = push_force
         self.fixed_delay = delay_steps
 
-        # --- slide 17: store the nominal values ONCE ------------------------
+        # --- slide 26: store the nominal values ONCE ------------------------
         # Randomization always scales from these. Scaling the already
         # randomized values would make the parameters drift a little further
         # every episode (05_randomization.py shows this bug).
@@ -79,15 +79,15 @@ class ReachEnv(gym.Env):
         super().reset(seed=seed)
         r = self.np_random
 
-        # --- slide 17: domain randomization in reset -------------------------
+        # --- slide 26: domain randomization in reset -------------------------
         if self.randomize:
             s = r.uniform(0.8, 1.2, self.m.nbody)                 # masses +-20 %
             k = r.uniform(0.9, 1.1, self.m.nu)                    # motor strength +-10 %
-            # Slide 17 sets friction to an absolute value; scaling the nominal
+            # The first version of slide 26 set friction to an absolute value; scaling the nominal
             # value is consistent with "scale from the nominal values".
             # (This arm has no contacts, so friction has no effect here.)
             f = r.uniform(0.5, 1.5)
-            self.delay = int(r.integers(0, MAX_DELAY + 1))        # slide 18
+            self.delay = int(r.integers(0, MAX_DELAY + 1))        # slide 27
         else:
             s, k, f = np.ones(self.m.nbody), np.ones(self.m.nu), 1.0
             self.delay = self.fixed_delay
@@ -97,7 +97,7 @@ class ReachEnv(gym.Env):
         self.m.body_mass[:] = self.mass0 * s                  # keep inertia consistent
         self.m.body_inertia[:] = self.inertia0 * s[:, None]
         self.m.geom_friction[:, 0] = self.friction0[:, 0] * f
-        # Motor strength. Slide 17 scales actuator_gear, which is right for
+        # Motor strength. The first version of slide 26 scaled actuator_gear, which is right for
         # motor (torque) actuators. These are POSITION actuators: their
         # stiffness lives in gainprm[0] (= kp) and biasprm[1] (= -kp), and both
         # must change together. Scaling the gear of a position actuator would
@@ -107,14 +107,14 @@ class ReachEnv(gym.Env):
 
         mujoco.mj_resetData(self.m, self.d)
         if self.randomize:
-            # Random initial state (slide 16): small offsets from the home pose.
+            # Random initial state (slide 25): small offsets from the home pose.
             self.d.qpos[:] = r.uniform(-0.1, 0.1, self.m.nq)
 
-        # Slide 10: goal in a 0.6 m cube in front of the robot.
+        # Slide 18: goal in a 0.6 m cube in front of the robot.
         self.goal = r.uniform(-0.3, 0.3, 3) + [0.5, 0, 0.3]
         self.d.mocap_pos[0] = self.goal                       # move the green marker
 
-        # Pushes (slide 16 / slide 21): a force on the hand for 0.1 s.
+        # Pushes (slide 25 / slide 31): a force on the hand for 0.1 s.
         self.push = np.zeros(3)
         self.push_time = 0.2
         if self.push_force > 0:                               # fixed test push
@@ -125,7 +125,7 @@ class ReachEnv(gym.Env):
             self.push = r.uniform(0, 30) * np.array([np.cos(ang), np.sin(ang), 0.0])
             self.push_time = r.uniform(0.0, 2.0)
 
-        # --- slide 18: action delay buffer ----------------------------------
+        # --- slide 27: action delay buffer ----------------------------------
         self.buf = deque([np.zeros(self.m.nu)] * (MAX_DELAY + 1), maxlen=MAX_DELAY + 1)
 
         mujoco.mj_forward(self.m, self.d)
@@ -133,7 +133,7 @@ class ReachEnv(gym.Env):
 
     # ------------------------------------------------------------------------
     def step(self, action):
-        # Slide 18: the command applied now is the one chosen `delay` steps ago.
+        # Slide 27: the command applied now is the one chosen `delay` steps ago.
         self.buf.append(np.array(action, dtype=np.float64))   # copy: SB3 may reuse arrays
         self.d.ctrl[:] = self.buf[-1 - self.delay]
 
@@ -150,11 +150,11 @@ class ReachEnv(gym.Env):
 
     # ------------------------------------------------------------------------
     def _obs(self):
-        """Slide 10 notes: 7 joint angles + 7 joint velocities + goal = 17 numbers.
+        """Slide 18 notes: 7 joint angles + 7 joint velocities + goal = 17 numbers.
 
-        Everything here is something a real arm can sense (slide 11): encoder
+        Everything here is something a real arm can sense (slide 19): encoder
         angles, their rates, and the commanded goal in the robot base frame.
-        With randomize=True the angles get encoder noise (slide 17). The noise
+        With randomize=True the angles get encoder noise (slide 26). The noise
         goes into the observation only, never into d.qpos itself.
         """
         q = self.d.qpos.copy()
@@ -167,8 +167,8 @@ class ReachEnv(gym.Env):
         if self._renderer is None:
             self._renderer = mujoco.Renderer(self.m, height=480, width=640)
             self._cam = mujoco.MjvCamera()
-            self._cam.lookat[:] = [0.35, 0, 0.45]
-            self._cam.distance = 2.2
+            self._cam.lookat[:] = [0.38, 0, 0.42]
+            self._cam.distance = 1.7
             self._cam.azimuth = 135
             self._cam.elevation = -20
         self._renderer.update_scene(self.d, camera=self._cam)
@@ -183,7 +183,7 @@ class ReachEnv(gym.Env):
 def make_reach_env(**kwargs):
     """ReachEnv with the policy's actions scaled to [-1, 1].
 
-    Slide 10 uses the actuator ctrlrange (here about +-2.8 rad) directly as the
+    Slide 18 uses the actuator ctrlrange (here about +-2.8 rad) directly as the
     action space. PPO starts with an action spread of std = 1 and works best
     when the actions are of unit size, so Stable-Baselines3 recommends a
     symmetric [-1, 1] action space (check_env warns about it). RescaleAction
@@ -197,11 +197,11 @@ def make_reach_env(**kwargs):
 def load_policy(name_or_path):
     """Load a policy saved by 06_train_reach.py, with its observation normalizer.
 
-    Training wraps the envs in VecNormalize (slide 11: "normalize to roughly
+    Training wraps the envs in VecNormalize (slide 19: "normalize to roughly
     unit size"), so the policy expects normalized observations. The running
     mean and std are saved next to the model as vecnormalize_<name>.pkl and
     must be applied at test time too. Returns policy(obs) -> action, using
-    deterministic=True, the action you would deploy (slide 19).
+    deterministic=True, the action you would deploy (slide 29).
     """
     from stable_baselines3 import PPO
     from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize

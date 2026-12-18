@@ -1,4 +1,4 @@
-"""Lecture 7, slides 12 and 19: Demo 1, throughput from 1 to 65,536 robots.
+"""Lecture 7, slides 8, 22 and 36: Demo 1, throughput from 1 to 65,536 robots.
 
 Same model everywhere: the Go1 quadruped as used in MuJoCo Playground
 (feet-only collisions), with random actions around the standing pose.
@@ -12,7 +12,7 @@ Back ends measured:
                             CPU, so this column is 'MJX on CPU'. On Linux or
                             WSL2 with jax[cuda12]/jax[cuda13] it is MJX on GPU.
 
-The first (compiling) call is timed separately, as slide 19 asks.
+The first (compiling) call is timed separately, as slide 36 asks.
 Throughput = physics steps per second summed over all robots
 (sim_dt = 4 ms; Playground's policy runs every 5 physics steps).
 

@@ -1,8 +1,8 @@
-"""Lecture 5, slides 5-6: iterative IK with damped least squares.
+"""Lecture 5, slides 10-12: iterative IK with damped least squares.
 
     dq = J^T (J J^T + lambda^2 I)^-1 e
 
-  1. The slide-6 function, unchanged, on the bare Panda (panda.xml).
+  1. The slide-12 function, unchanged, on the bare Panda (panda.xml).
   2. The same function in a scene with a free-joint box: the clip line breaks.
      panda_scene.solve_ik is the fixed version used in the other scripts.
   3. Effect of lambda on the number of iterations and the final error.
@@ -43,7 +43,7 @@ parser.add_argument("--no-window", action="store_true",
 args = parser.parse_args()
 
 
-# Slide 6, character for character (plus a counter for the printout).
+# Slide 12, character for character (plus a counter for the printout).
 def solve_ik_slide(m, d, target, ee, lam=0.05, iters=200, tol=1e-4):
     J = np.zeros((3, m.nv))
     for it in range(iters):
@@ -75,7 +75,7 @@ target = np.array([0.45, 0.20, 0.25])
 # --------------------------------------------------------------------------
 # 1. Slide code on the bare Panda: 9 qpos, 9 limited joints -> works
 # --------------------------------------------------------------------------
-print("=== 1. Slide-6 code on the bare Menagerie Panda ===")
+print("=== 1. Slide-12 code on the bare Menagerie Panda ===")
 spec = mujoco.MjSpec.from_file(panda_mj_description.MJCF_PATH)
 spec.body("hand").add_site(name="tcp", pos=[0, 0, 0.1034])
 m0 = spec.compile()
@@ -92,7 +92,7 @@ print(f"error = {np.linalg.norm(target - d0.site_xpos[m0.site('tcp').id]) * 1e3:
 # --------------------------------------------------------------------------
 # 2. Same code with a box (free joint) in the scene
 # --------------------------------------------------------------------------
-print("\n=== 2. Slide-6 code with a free-joint box in the scene ===")
+print("\n=== 2. Slide-12 code with a free-joint box in the scene ===")
 m = load_model()
 d = mujoco.MjData(m)
 ee = m.site("tcp").id
@@ -116,7 +116,7 @@ for lam in [0.0, 0.01, 0.05, 0.2, 0.5]:
     it, err = ik_with_count(m, d_plan, target, ee, lam)
     print(f"{lam:7.2f} {it:10d} {err * 1e3:17.4f}")
 print("Away from singularities lambda = 0 converges fastest; the damping")
-print("only slows it down a little. Slide 7 shows where damping matters.")
+print("only slows it down a little. Slide 13 shows where damping matters.")
 
 # --------------------------------------------------------------------------
 # 4. Plan on d_plan, track with the position actuators on d
@@ -124,7 +124,7 @@ print("only slows it down a little. Slide 7 shows where damping matters.")
 print("\n=== 4. Plan on d_plan, execute on d ===")
 reset_home(m, d)
 mujoco.mj_step(m, d, 500)              # let the arm settle under gravity
-d_plan.qpos[:] = d.qpos                # copy the current state (slide 12)
+d_plan.qpos[:] = d.qpos                # copy the current state (slide 22)
 q_before = d.qpos.copy()
 q_goal = solve_ik(m, d_plan, target, ee)
 print(f"d.qpos unchanged by planning: {np.array_equal(d.qpos, q_before)}")
@@ -191,7 +191,7 @@ def show_viewer():
         viz.clear(fig_tr)
 
     def ik_iteration():
-        """One pass of the slide-6 loop (panda_scene.solve_ik, iters=1)."""
+        """One pass of the slide-12 loop (panda_scene.solve_ik, iters=1)."""
         tgt, lam = TARGETS[st["tgt"]], LAMBDAS[st["lam"]]
         q_old = dv.qpos[:7].copy()
         solve_ik(m, dv, tgt, ee, lam=lam, iters=1)
@@ -236,7 +236,7 @@ def show_viewer():
 
     def info_panel():
         tgt = TARGETS[st["tgt"]]
-        left = ["DLS IK (slide 6)", "lambda", "phase"]
+        left = ["DLS IK (slide 12)", "lambda", "phase"]
         right = ["dq = J^T (J J^T + lambda^2 I)^-1 e",
                  f"{LAMBDAS[st['lam']]}", st["phase"]]
         if st["phase"] == "plan":

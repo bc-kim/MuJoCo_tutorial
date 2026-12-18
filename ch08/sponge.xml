@@ -1,5 +1,5 @@
 <mujoco model="sponge">
-  <!-- Lecture 8, slide 6: a soft, sponge-like cube made with flexcomp.
+  <!-- Lecture 8, slide 9: a soft, sponge-like cube made with flexcomp.
        The <option> and <flexcomp> lines are exactly the slide's; the floor,
        light and visual settings are added so there is something to land on. -->
   <option integrator="discrete"/>

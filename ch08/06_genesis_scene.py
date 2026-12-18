@@ -1,12 +1,12 @@
-"""Lecture 8, slides 12-15: a first Genesis scene, a Panda arm and a soft cube.
+"""Lecture 8, slides 22, 23, 26 and 27: a first Genesis scene, a Panda arm and a soft cube.
 
-The slide-14 code, run with Genesis 1.5.1. Structure: a Scene with options,
+The slide-26 code, run with Genesis 1.5.1. Structure: a Scene with options,
 entities made of a morph (shape or file) and a material (physics), then
 build and step.
 
-  1. The slide's MPM bounds    the slide's lower_bound z = 0.0 is refused:
+  1. The first version's bounds  its lower_bound z = 0.0 is refused:
                                the cube starts below the padded MPM domain
-  2. Resolution (slide 15)     particle count vs grid_density, no stepping
+  2. Resolution (slide 27)     particle count vs grid_density, no stepping
   3. The slide's scene         with the bound fixed; 1000 steps (4 s);
                                the uncontrolled arm falls onto the soft cube
                                (control is the subject of 07)
@@ -56,9 +56,9 @@ def main():
     gs.init(backend=gs.gpu, logging_level="warning")
 
     # ----------------------------------------------------------------------
-    # 1. The slide's bounds: lower_bound=(-0.2, -0.5, 0.0)
+    # 1. The first version's bounds: lower_bound=(-0.2, -0.5, 0.0)
     # ----------------------------------------------------------------------
-    print("=== 1. The slide-14 MPM bounds ===")
+    print("=== 1. The MPM bounds of the first version of slide 26 ===")
     scene = gs.Scene(
         sim_options=gs.options.SimOptions(dt=4e-3, substeps=10),
         mpm_options=gs.options.MPMOptions(lower_bound=(-0.2, -0.5, 0.0),
@@ -77,7 +77,7 @@ def main():
     # (this unbuilt scene is simply discarded)
 
     # ----------------------------------------------------------------------
-    # 2. Particle count vs grid density (slide 15: particle density)
+    # 2. Particle count vs grid density (slide 27: particle density)
     # ----------------------------------------------------------------------
     print("\n=== 2. MPM resolution (8 cm cube), counted before build ===")
     for density in [32, 64, 128]:
@@ -94,7 +94,7 @@ def main():
     # ----------------------------------------------------------------------
     # 3. The slide's scene, with the bound fixed
     # ----------------------------------------------------------------------
-    print("\n=== 3. The slide-14 scene ===")
+    print("\n=== 3. The slide-26 scene ===")
     scene = gs.Scene(
         sim_options=gs.options.SimOptions(dt=4e-3, substeps=10),
         mpm_options=gs.options.MPMOptions(lower_bound=(-0.2, -0.5, -0.1),  # was 0.0

@@ -1,7 +1,7 @@
-"""Lecture 6, slides 8-9: the Gymnasium interface and the built-in MuJoCo environments.
+"""Lecture 6, slides 15-16: the Gymnasium interface and the built-in MuJoCo environments.
 
-Part 1 (slide 8): the reset/step loop with a random policy on Ant-v5.
-Part 2 (slide 9): the built-in MuJoCo environments, with their real action and
+Part 1 (slide 15): the reset/step loop with a random policy on Ant-v5.
+Part 2 (slide 16): the built-in MuJoCo environments, with their real action and
 observation sizes read from the installed Gymnasium.
 
 The script prints both parts to the terminal, then opens:
@@ -45,7 +45,7 @@ def main():
         matplotlib.use("Agg")
 
     # ----------------------------------------------------------------------
-    # 1. Slide 8: two calls are the whole contract, reset and step
+    # 1. Slide 15: two calls are the whole contract, reset and step
     # ----------------------------------------------------------------------
     env = gym.make("Ant-v5")
     obs, info = env.reset(seed=0)
@@ -72,9 +72,9 @@ def main():
     # height range of 0.2-1.0 m (02_ant_reward_terms.py looks at why).
 
     # ----------------------------------------------------------------------
-    # 2. Slide 9: the built-in environments
+    # 2. Slide 16: the built-in environments
     # ----------------------------------------------------------------------
-    print("\n=== Built-in MuJoCo environments (slide 9) ===")
+    print("\n=== Built-in MuJoCo environments (slide 16) ===")
     print(f"{'Environment':24} {'actions':>7} {'observations':>12} {'time limit':>10}")
     sizes = []
     for env_id in ENV_IDS:
@@ -86,6 +86,7 @@ def main():
         e.close()
     print("Each one is a short Python file that wraps an MJCF model:")
     print(f"  {gym.envs.mujoco.ant_v5.__file__}")
+    env_gallery(sizes)
 
     if not args.no_window:
         print("\nOpening the viewer: close it to see the plot of the built-in envs.")
@@ -153,6 +154,47 @@ def show_viewer():
                    track_body="torso",
                    help_extra=[], title_text="Ant-v5, random policy")
     env.close()
+
+
+def env_gallery(sizes, path=OUT / "builtin_envs_gallery.png"):
+    """Picture for slide 16: six of the built-in environments after a reset and
+    20 zero-action steps, each filmed by a camera that follows its body."""
+    import mujoco
+    from PIL import Image, ImageDraw
+
+    from viz import font, text
+
+    # environment, camera distance, azimuth, elevation
+    views = [("InvertedPendulum-v5", 2.2, 90, -10), ("Hopper-v5", 2.8, 90, -12),
+             ("HalfCheetah-v5", 3.2, 90, -12), ("Walker2d-v5", 3.0, 90, -12),
+             ("Ant-v5", 3.6, 135, -25), ("Humanoid-v5", 3.4, 135, -12)]
+    info = {env_id: (a, o) for env_id, a, o, _ in sizes}
+    w, h = 640, 400
+    sheet = Image.new("RGB", (3 * w, 2 * h), "white")
+    f, fb = font(22), font(26, bold=True)
+    for k, (env_id, dist, az, el) in enumerate(views):
+        e = gym.make(env_id)
+        e.reset(seed=0)
+        for _ in range(20):
+            e.step(np.zeros(e.action_space.shape))
+        m, d = e.unwrapped.model, e.unwrapped.data
+        m.vis.global_.offwidth, m.vis.global_.offheight = w, h
+        renderer = mujoco.Renderer(m, height=h, width=w)
+        cam = mujoco.MjvCamera()
+        cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+        cam.trackbodyid = 1                       # the first body: cart or torso
+        cam.distance, cam.azimuth, cam.elevation = dist, az, el
+        renderer.update_scene(d, camera=cam)
+        tile = Image.fromarray(renderer.render())
+        renderer.close()
+        e.close()
+        draw = ImageDraw.Draw(tile)
+        a, o = info[env_id]
+        text(draw, (16, 14), env_id, fb)
+        text(draw, (16, 56), f"{a} action{'s' if a > 1 else ''}, {o} observations", f)
+        sheet.paste(tile, ((k % 3) * w, (k // 3) * h))
+    sheet.save(path)
+    print(f"Saved {path}")
 
 
 def plot_sizes(sizes, show):

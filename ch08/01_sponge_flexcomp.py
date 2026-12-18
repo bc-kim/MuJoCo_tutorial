@@ -1,7 +1,7 @@
-"""Lecture 8, slides 5, 6 and 8: a soft sponge cube with flexcomp, and why
+"""Lecture 8, slides 8, 9, 10 and 13: a soft sponge cube with flexcomp, and why
 flex elasticity needs integrator="discrete".
 
-The model in sponge.xml is the slide-6 flexcomp: 6 x 6 x 6 points, 2 cm apart
+The model in sponge.xml is the slide-9 flexcomp: 6 x 6 x 6 points, 2 cm apart
 (a 10 cm cube), young = 5e4 Pa, poisson = 0.3, damping = 0.002 s.
 
   1. What flexcomp generated     points, tetrahedra, bodies, joints, DOFs
@@ -108,7 +108,7 @@ def main():
     import matplotlib.pyplot as plt
 
     # ----------------------------------------------------------------------
-    # 1. What flexcomp generated (slides 5-6: flexcomp is a macro)
+    # 1. What flexcomp generated (slides 8-9: flexcomp is a macro)
     # ----------------------------------------------------------------------
     m = load()
     print("=== 1. What the flexcomp expanded into ===")
@@ -133,6 +133,21 @@ def main():
           f"(cube is 100 mm tall), max |qvel| = {v_d[-1]:.1e} m/s")
     print(f"wall time {wall:.2f} s -> {3.0 / wall:.1f} x real time "
           "(CPU shared with other jobs: noisy)")
+
+    # ----------------------------------------------------------------------
+    # 2b. The settled sponge inside mj_step: Lecture 3's stages (slide 10)
+    # ----------------------------------------------------------------------
+    mujoco.mj_forward(m, d)
+    fz = lambda q: q.reshape(-1, 3)[:, 2]                # z part of every point
+    print("\n=== 2b. The settled sponge, stage by stage (Lecture 3) ===")
+    print(f"stage 1  positions of {m.nflexvert} points -> {m.flex_elemnum[0]} tetrahedra;"
+          f" contacts with the floor: ncon = {d.ncon} (the bottom layer, 6 x 6)")
+    print(f"stage 2  elastic + damping forces of the tetrahedra in qfrc_passive:"
+          f" largest {np.abs(d.qfrc_passive).max():.4f} N, sum of z parts"
+          f" {fz(d.qfrc_passive).sum():.1e} N (internal: they cancel)")
+    print(f"stage 5  floor contacts in qfrc_constraint: sum of z parts"
+          f" {fz(d.qfrc_constraint).sum():.3f} N = m g = {m.body_mass.sum():.1f} kg x 9.81")
+    print("stage 6  integrator 'discrete': stable at h = 2 ms (sections 3-4: Euler is not)")
 
     # ----------------------------------------------------------------------
     # 3. The other integrators on the same model and step
@@ -191,7 +206,7 @@ def main():
     ax.axvline(0.175, color="gray", lw=0.8)
     ax.text(0.18, 1e-8, "lands on floor", color="gray")
     ax.set(xlabel="time [s]", ylabel="max |qvel| [m/s]", xlim=(0, 1.5),
-           title="Soft cube (slide 6): integrator stability")
+           title="Soft cube (slide 9): integrator stability")
     ax.legend()
     fig.tight_layout()
     png = OUT / "01_sponge_stability.png"
@@ -326,7 +341,7 @@ def show_viewer(speed):
     def panel():
         labels = [f"t = {clock['t']:.3f} s", "young / poisson / damping"]
         values = ["height  compr.  contacts  max|v|",
-                  "5e4 Pa / 0.3 / 0.002 s (slide 6)"]
+                  "5e4 Pa / 0.3 / 0.002 s (slide 9)"]
         for w in worlds:
             labels.append(w["name"])
             if w["blow"] is not None:

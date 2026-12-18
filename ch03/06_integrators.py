@@ -1,6 +1,6 @@
-"""Lecture 3, slides 12-13: the integrators.
+"""Lecture 3, slides 21 and 29: the integrators.
 
-Three small experiments, one per row group of the slide-12 table:
+Three small experiments, one per row group of the slide-21 table:
 
   A  Velocity-dependent forces. A light slider driven by a velocity actuator
      (kv large). Euler treats only *joint damping* implicitly, so the same

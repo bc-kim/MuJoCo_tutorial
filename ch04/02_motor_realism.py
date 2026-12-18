@@ -1,4 +1,4 @@
-"""Lecture 4, slide 6: making a motor behave like the real one.
+"""Lecture 4, slides 10-11: making a motor behave like the real one.
 
 Four attributes turn an ideal torque source into something closer to a real
 geared motor:
@@ -105,7 +105,7 @@ def main():
     import matplotlib.pyplot as plt
 
     # ----------------------------------------------------------------------
-    # 0. Armature from the datasheet (slide 6 notes)
+    # 0. Armature from the datasheet (slide 10 notes)
     # ----------------------------------------------------------------------
     J_rotor, N = 1e-5, 100                       # kg m^2, gear ratio 100:1
     armature = J_rotor * N ** 2

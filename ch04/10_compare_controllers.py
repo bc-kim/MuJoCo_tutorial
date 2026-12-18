@@ -1,4 +1,4 @@
-"""Lecture 4, slides 19 and 21: demo 1, three controllers on one trajectory.
+"""Lecture 4, slides 25, 35 and 39: demo 1, three controllers on one trajectory.
 
 The torque-controlled Panda (motor actuators, ctrl = joint torque in N*m,
 clamped to the real limits 87/12 N*m; see panda_torque.py) follows the same
@@ -10,7 +10,7 @@ joint-space sine wave, slow and then fast, with
   ... + passive     the same, also cancelling the joint damping (qfrc_passive)
 
 Then the model-based controllers get a model with 10 % heavier links than
-the simulated robot (slide 19, last line; slide 21, last row). The
+the simulated robot (slide 35, bottom band; slide 39, last card). The
 controller always evaluates M and c on its OWN copy of the model, so the
 perturbed run only needs a different controller model.
 
@@ -88,7 +88,7 @@ def torque(name, mc, dc, d, f, M):
     elif name.startswith("computed torque"):
         mujoco.mj_fullM(mc, dc, M)
         v = qdd_des + KP_CT * e + KD_CT * de
-        tau = M @ v + dc.qfrc_bias                  # slide 16, verbatim
+        tau = M @ v + dc.qfrc_bias                  # slide 30, verbatim
         if "passive" in name:
             # qfrc_bias holds gravity + Coriolis only. The Panda joints
             # also have damping = 1 N*m*s/rad (a passive force), which the
@@ -117,6 +117,71 @@ def simulate(name, f, mass_scale=1.0):
     rms = np.sqrt(np.mean(errs[keep] ** 2))
     sat = np.mean(np.abs(taus[keep]) >= TORQUE_LIMIT - 1e-9) * 100
     return ts, errs, rms, np.abs(taus).max(axis=0), sat
+
+
+def demo_video(fps=30, speed="fast"):
+    """The video on the slide: PD, PD + gravity and computed torque + passive
+    side by side on the fast sine, each with a white ghost of the reference
+    pose q*(t). Saved to outputs/compare_controllers.mp4."""
+    import mediapy
+    from PIL import Image, ImageDraw, ImageFont
+
+    f = SPEEDS[speed]
+    names = ["PD", "PD + gravity", "computed torque + passive"]
+    colours = [(192, 57, 43), (91, 139, 208), (46, 78, 63)]
+    lanes = []
+    for name in names:
+        m, mc = make_models(1.0)
+        m.vis.global_.offwidth, m.vis.global_.offheight = 1280, 720
+        d, dc = mujoco.MjData(m), mujoco.MjData(mc)
+        q0, qd0, _ = reference(0.0, f)
+        d.qpos[:], d.qvel[:] = q0, qd0
+        lanes.append(dict(name=name, m=m, d=d, mc=mc, dc=dc, ref=mujoco.MjData(m),
+                          M=np.zeros((m.nv, m.nv)), r=mujoco.Renderer(m, 576, 426), e2=[], e=0.0))
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = [0.25, 0.0, 0.45]
+    cam.distance, cam.azimuth, cam.elevation = 1.75, 120, -18
+    opt, pert = mujoco.MjvOption(), mujoco.MjvPerturb()
+    fonts = Path(matplotlib.get_data_path()) / "fonts/ttf"
+    font = ImageFont.truetype(str(fonts / "DejaVuSans-Bold.ttf"), 24)
+    small = ImageFont.truetype(str(fonts / "DejaVuSans.ttf"), 21)
+    frames = []
+    for k in range(int(T * fps) + 1):
+        canvas = Image.new("RGB", (1280, 720), (255, 255, 255))
+        draw = ImageDraw.Draw(canvas)
+        for i, L in enumerate(lanes):
+            m, d = L["m"], L["d"]
+            while d.time < k / fps - 1e-9:
+                tau, e = torque(L["name"], L["mc"], L["dc"], d, f, L["M"])
+                d.ctrl[:] = tau
+                mujoco.mj_step(m, d)
+                L["e"] = np.linalg.norm(e)
+                if d.time > T_SKIP:
+                    L["e2"].append(L["e"] ** 2)
+            L["ref"].qpos[:] = reference(d.time, f)[0]
+            mujoco.mj_kinematics(m, L["ref"])
+            r = L["r"]
+            r.update_scene(d, cam)
+            lv.add_world(r.scene, m, L["ref"], opt, pert, rgba=[1.0, 1.0, 1.0, 0.35])
+            canvas.paste(Image.fromarray(r.render()), (i * 427, 56))
+            x0 = i * 427 + 213
+            draw.text((x0, 16), L["name"], font=font, fill=colours[i], anchor="mt")
+            rms = np.sqrt(np.mean(L["e2"])) if L["e2"] else float("nan")
+            draw.text((x0, 640), f"|e| = {L['e']:.3f} rad", font=small, fill=(40, 40, 40), anchor="mt")
+            draw.text((x0, 664), f"RMS after 1 s = {rms:.4f} rad", font=small, fill=(40, 40, 40), anchor="mt")
+        draw.text((640, 694), f"t = {k / fps:.2f} s   ·   sine at {f:g} Hz   ·   white ghost: the reference q*(t)",
+                  font=small, fill=(90, 90, 90), anchor="mt")
+        frames.append(np.asarray(canvas))
+    for L in lanes:
+        L["r"].close()
+    frames += [frames[-1]] * fps
+    mp4 = OUT / "compare_controllers.mp4"
+    import shutil
+    if shutil.which("ffmpeg") is None:  # no ffmpeg on PATH: use the copy from pip (imageio-ffmpeg)
+        import imageio_ffmpeg
+        mediapy.set_ffmpeg(imageio_ffmpeg.get_ffmpeg_exe())
+    mediapy.write_video(mp4, frames, fps=fps)
+    print(f"Saved {mp4} ({', '.join(names)}, {speed})")
 
 
 def main():
@@ -156,6 +221,7 @@ def main():
     png = OUT / "compare_controllers.png"
     fig.savefig(png, dpi=120)
     print(f"Saved {png}")
+    demo_video()
     if args.show:
         print("\nOpening the viewer: close it to see the plot.")
         show_viewer(args.speed)

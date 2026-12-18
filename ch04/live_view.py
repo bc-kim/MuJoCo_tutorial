@@ -18,6 +18,7 @@ Two rules learned the hard way (see Lecture 1):
   * figure rectangles add the viewport origin (vp.left, vp.bottom).
 """
 
+import threading
 import time
 
 import mujoco
@@ -397,3 +398,65 @@ def show_matplotlib(show):
     if show:
         import matplotlib.pyplot as plt
         plt.show()
+
+
+# ==========================================================================
+# Videos for the slides (no window needed: MUJOCO_GL=egl on servers)
+# ==========================================================================
+def studio(spec):
+    """A light gradient sky, a brighter headlight and a 1280 x 720 buffer."""
+    spec.add_texture(name="video_sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX,
+                     builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
+                     rgb1=[1, 1, 1], rgb2=[0.82, 0.86, 0.9], width=256, height=1536)
+    spec.visual.global_.offwidth, spec.visual.global_.offheight = 1280, 720
+    spec.visual.headlight.ambient = [0.35, 0.35, 0.35]
+    spec.visual.headlight.diffuse = [0.55, 0.55, 0.55]
+
+
+def font(size, bold=False):
+    """DejaVu Sans from matplotlib, so no system fonts are needed."""
+    import matplotlib
+    from pathlib import Path
+    from PIL import ImageFont
+    name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+    return ImageFont.truetype(str(Path(matplotlib.get_data_path()) / "fonts/ttf" / name), size)
+
+
+def text(draw, xy, s, fnt, fill=(30, 30, 30), anchor="la"):
+    """Text on a white rounded box, readable over the scene."""
+    x0, y0, x1, y1 = draw.textbbox(xy, s, font=fnt, anchor=anchor)
+    draw.rounded_rectangle((x0 - 6, y0 - 4, x1 + 6, y1 + 4), radius=6, fill=(255, 255, 255))
+    draw.text(xy, s, font=fnt, fill=fill, anchor=anchor)
+
+
+# --------------------------------------------------------------------------
+# Closing the window: let it finish before the script goes on or exits
+# --------------------------------------------------------------------------
+def _close_waits_for_window():
+    """Make viewer.close() (also run at the end of `with launch_passive(...)`)
+    wait until the window has really gone. The window lives on a background
+    thread that is still tearing itself down when the loop ends; a script
+    that exits meanwhile races with it (glfw.terminate at exit), and the
+    process crashes, so Windows takes a few seconds to close it."""
+    try:
+        import mujoco.viewer as mv
+    except Exception:          # no display libraries: no viewer to fix
+        return
+    if getattr(mv.Handle.close, "waits_for_window", False):
+        return                 # another helper module did it already
+    close = mv.Handle.close
+
+    def close_and_wait(self, timeout=5.0):
+        close(self)
+        me = threading.current_thread()
+        if getattr(me, "_target", None) is mv._launch_internal:
+            return             # called from the window thread (key callback)
+        end = time.perf_counter() + timeout
+        while self._sim() is not None and time.perf_counter() < end:
+            time.sleep(0.005)
+
+    close_and_wait.waits_for_window = True
+    mv.Handle.close = close_and_wait
+
+
+_close_waits_for_window()

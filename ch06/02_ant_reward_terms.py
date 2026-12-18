@@ -1,10 +1,10 @@
-"""Lecture 6, slides 12-13: reward terms and episode ends in Gymnasium's Ant.
+"""Lecture 6, slides 20-21: reward terms and episode ends in Gymnasium's Ant.
 
-Part 1 (slide 12): Ant-v5 returns each reward term in `info`. We add them up
+Part 1 (slide 20): Ant-v5 returns each reward term in `info`. We add them up
 over random-policy episodes to see their sizes, and check that they sum to
 the reward:  reward = forward + survive - ctrl - contact.
 
-Part 2 (slide 13): terminated vs truncated.
+Part 2 (slide 21): terminated vs truncated.
   - Why did each Ant episode end? Torso height outside the "healthy" range
     0.2-1.0 m -> terminated. 1000 steps -> truncated (added by TimeLimit).
   - What the two flags mean for the critic: the value target of the last step
@@ -48,7 +48,7 @@ def main():
         matplotlib.use("Agg")
 
     # ----------------------------------------------------------------------
-    # 1. Slide 12: the reward terms of Ant-v5
+    # 1. Slide 20: the reward terms of Ant-v5
     # ----------------------------------------------------------------------
     env = gym.make("Ant-v5")
     u = env.unwrapped
@@ -64,18 +64,21 @@ def main():
     sums = {k: [] for k in TERMS}
     lengths, reasons = [], []
     heights = []                                  # torso z per step, for the plot
+    actions = []                                  # per episode, for the video
     max_err = 0.0
     for ep in range(10):
         obs, info = env.reset(seed=ep)
         acc = dict.fromkeys(TERMS, 0.0)
         steps = 0
         heights.append([u.data.qpos[2]])
+        actions.append([])
         while True:
             # Episodes 0-4: gentle random actions (|a| <= 0.3), which usually
             # last until the time limit. Episodes 5-9: full-range random
             # actions, whose kicks often bounce the torso out of range.
             scale = 0.3 if ep < 5 else 1.0
             action = rng.uniform(-scale, scale, 8)
+            actions[-1].append(action)
             obs, reward, terminated, truncated, info = env.step(action)
             steps += 1
             heights[-1].append(u.data.qpos[2])
@@ -100,7 +103,7 @@ def main():
     print("check that it is upright. A flipped ant at a healthy height still earns it.")
 
     # ----------------------------------------------------------------------
-    # 2. Slide 13: terminated or truncated
+    # 2. Slide 21: terminated or truncated
     # ----------------------------------------------------------------------
     print("\nWhy each episode ended:")
     for i, (n, r) in enumerate(zip(lengths, reasons)):
@@ -133,11 +136,101 @@ def main():
     print("  (VecEnv merges both flags into one 'done'; the info key keeps them apart.)")
     venv.close()
 
+    # The video for slide 21: episode 9 again, frame by frame.
+    termination_video(actions[9], seed=9)
     if not args.no_window:
         print("\nOpening the viewer: close it to see the plot of the 10 episodes.")
         show_viewer()
     plot_episodes(sums, lengths, reasons, heights, u._healthy_z_range,
                   show=not args.no_window)
+
+
+# ==========================================================================
+# Video for slide 21: how an Ant episode really ends
+# ==========================================================================
+def termination_video(actions, seed, path=OUT / "ant_terminated.mp4", fps=50):
+    """Replay one random-action episode and film every physics step (100 Hz,
+    played at 50 fps: half speed). The torso height is drawn against the
+    healthy window 0.2-1.0 m; the episode ends when it leaves the window.
+
+    Each env.step runs frame_skip = 5 physics steps. To film all of them, the
+    same steps run first on a copy of the data (the physics is deterministic,
+    so the copy and the environment stay identical)."""
+    import mediapy as media
+    import mujoco
+    from PIL import Image, ImageDraw
+
+    from viz import add_geom, font, text
+
+    env = gym.make("Ant-v5")
+    u = env.unwrapped
+    m, d = u.model, u.data
+    m.vis.global_.offwidth, m.vis.global_.offheight = 1280, 720
+    lo, hi = u._healthy_z_range
+    env.reset(seed=seed)
+    d2 = mujoco.MjData(m)
+    renderer = mujoco.Renderer(m, height=720, width=1280)
+    cam = mujoco.MjvCamera()
+    cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+    cam.trackbodyid = m.body("torso").id
+    cam.distance, cam.azimuth, cam.elevation = 3.6, 90, -8
+    f, fb = font(26), font(30, bold=True)
+    frames = []
+
+    def frame(data, k, flags, done_text=None):
+        renderer.update_scene(data, camera=cam)
+        x, y = data.qpos[0], data.qpos[1]
+        for z, rgba in ((hi, [0.9, 0.2, 0.2, 0.8]), (lo, [0.2, 0.7, 0.3, 0.8])):
+            add_geom(renderer.scene, mujoco.mjtGeom.mjGEOM_BOX, [1.6, 0.012, 0.012],
+                     [x, y + 0.5, z], rgba)
+        img = Image.fromarray(renderer.render())
+        draw = ImageDraw.Draw(img)
+        z = data.qpos[2]
+        text(draw, (24, 22), "Ant-v5, full-range random actions (half speed)", fb)
+        text(draw, (24, 72), f"step {k:3d}   t = {data.time:5.2f} s   torso z = {z:.2f} m", f)
+        text(draw, (24, 112), f"healthy window {lo} - {hi} m (red and green lines)", f)
+        text(draw, (24, 152), flags, f)
+        # height gauge on the right: 0 - 1.3 m
+        gx, gy0, gy1 = 1190, 660, 140
+        def ypix(h):
+            return gy0 - (gy0 - gy1) * h / 1.3
+        draw.rounded_rectangle((gx - 26, gy1 - 30, gx + 56, gy0 + 34), radius=8, fill=(255, 255, 255))
+        draw.rectangle((gx, ypix(hi), gx + 30, ypix(lo)), fill=(200, 235, 205))
+        draw.rectangle((gx, gy1, gx + 30, gy0), outline=(90, 90, 90), width=2)
+        draw.line((gx - 8, ypix(z), gx + 38, ypix(z)), fill=(200, 40, 40), width=5)
+        draw.text((gx + 15, gy0 + 8), "z", font=f, fill=(30, 30, 30), anchor="ma")
+        for h in (lo, hi):
+            draw.text((gx - 12, ypix(h)), f"{h:.1f}", font=font(18), fill=(30, 30, 30), anchor="rm")
+        if done_text:
+            text(draw, (24, 650), done_text, fb, fill=(255, 255, 255), box=(192, 57, 43))
+        return np.asarray(img)
+
+    frames.append(frame(d, 0, "terminated = False   truncated = False"))
+    for k, a in enumerate(actions, 1):
+        mujoco.mj_copyData(d2, m, d)
+        d2.ctrl[:] = a
+        for _ in range(u.frame_skip):
+            mujoco.mj_step(m, d2)
+            frames.append(frame(d2, k, "terminated = False   truncated = False"))
+        obs, reward, terminated, truncated, info = env.step(a)
+        if terminated or truncated:
+            flags = f"terminated = {terminated}   truncated = {truncated}"
+            why = (f"terminated: torso z = {d.qpos[2]:.2f} m is above {hi} m" if d.qpos[2] > hi
+                   else f"terminated: torso z = {d.qpos[2]:.2f} m" if terminated
+                   else "truncated: time limit")
+            last = frame(d, k, flags, why)
+            frames[-1] = last
+            frames += [last] * int(1.5 * fps)
+            break
+    renderer.close()
+    env.close()
+    import shutil
+    if shutil.which("ffmpeg") is None:  # no ffmpeg on PATH: use the copy from pip (imageio-ffmpeg)
+        import imageio_ffmpeg
+        media.set_ffmpeg(imageio_ffmpeg.get_ffmpeg_exe())
+    media.write_video(str(path), frames, fps=fps)
+    print(f"Saved {path} ({len(frames)} frames: episode {seed}, {k} steps, "
+          f"torso z = {d.qpos[2]:.2f} m at the end)")
 
 
 # ==========================================================================

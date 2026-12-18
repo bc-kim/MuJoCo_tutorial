@@ -1,4 +1,4 @@
-"""Lecture 2, slide 14: check the model before you trust it.
+"""Lecture 2, slide 22: check the model before you trust it.
 
 Numbers: sizes, masses, joint ranges, and mj_printModel, which writes every
 field of the compiled model to a text file.
@@ -41,7 +41,7 @@ OUT.mkdir(exist_ok=True)
 SCENE = Path(panda_mj_description.MJCF_PATH).parent / "scene.xml"
 
 # --------------------------------------------------------------------------
-# 1. Numbers (the code on slide 14)
+# 1. Numbers (the code on slide 22)
 # --------------------------------------------------------------------------
 m = mujoco.MjModel.from_xml_path(panda_mj_description.MJCF_PATH)
 print("=== 1. Numbers ===")
@@ -92,7 +92,7 @@ print(f"bad  link2: mass {bad.body_mass[2]:.2f} kg, inertia box "
 
 
 # --------------------------------------------------------------------------
-# 3. Pictures: the viewer options from slide 14, rendered offscreen
+# 3. Pictures: the viewer options from slide 22, rendered offscreen
 # --------------------------------------------------------------------------
 def check_options(collision=True, inertia=True, joints=True, frames=True):
     opt = mujoco.MjvOption()

@@ -8,7 +8,7 @@ actuators: each is a <general> actuator with
     force = kp * ctrl - kp * q - kv * qdot        (kp = 4500 ... 2000)
 
 so its ctrl is a target joint angle in radians. A controller written on top
-of that would fight the built-in PD loop (slide 21). For our own control laws
+of that would fight the built-in PD loop (slide 39). For our own control laws
 we want ctrl to be a joint torque, so this helper:
 
   1. loads the Menagerie scene (floor, lights, Panda) with mujoco.MjSpec,

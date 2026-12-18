@@ -1,4 +1,4 @@
-"""Lecture 1, slide 18: first simulation, a falling box.
+"""Lecture 1, slide 34: first simulation, a falling box (launch_passive: slide 33).
 
 The model is written as an MJCF string, compiled into an mjModel (constant),
 and stepped with mj_step while a passive viewer watches.
@@ -14,6 +14,8 @@ import time
 
 import mujoco
 import mujoco.viewer
+
+import viz  # noqa: F401  (closing the viewer window waits until it is gone)
 
 xml = """<mujoco><worldbody>
   <light pos="0 0 3"/>

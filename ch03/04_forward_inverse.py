@@ -1,13 +1,13 @@
-"""Lecture 3, slides 9-10: four entry points into the pipeline.
+"""Lecture 3, slides 18-19: four entry points into the pipeline.
 
   mj_step              stages 1-6, time moves by h
   mj_forward           stages 1-5, time does not move
   mj_inverse           given q, qdot, qacc: the forces that produce qacc
   mj_step1 / mj_step2  mj_step split before / after actuation
 
-Part 1  slide 10 code: place the arm with mj_forward, then ask mj_inverse what
+Part 1  slide 19 code: place the arm with mj_forward, then ask mj_inverse what
         torques a desired acceleration needs.
-Part 2  slide 9 notes: the forward-inverse sanity check.
+Part 2  slide 18 notes: the forward-inverse sanity check.
 Part 3  using mj_inverse along a trajectory (open-loop computed torque), and
         checking the torques against the motor limits.
 Part 4  mj_step1 / mj_step2: compute ctrl from the freshly updated state.
@@ -49,9 +49,9 @@ q0 = d.qpos.copy()
 q0[[m.joint("j1").qposadr[0], m.joint("j2").qposadr[0]]] = [-0.3, 0.8]
 
 # --------------------------------------------------------------------------
-# 1. Slide 10: setting a state, then asking questions
+# 1. Slide 19: setting a state, then asking questions
 # --------------------------------------------------------------------------
-print("=== Slide 10 ===")
+print("=== Slide 19 ===")
 qacc_des = np.zeros(m.nv)
 qacc_des[arm] = [2.0, -1.0]          # desired joint accelerations [rad/s^2]
 
@@ -73,9 +73,9 @@ mujoco.mj_forward(m, d)
 print(f"forward with ctrl = tau gives qacc = {d.qacc[arm]}  (wanted {qacc_des[arm]})")
 
 # --------------------------------------------------------------------------
-# 2. Slide 9 notes: forward, copy qacc, inverse, compare with applied forces
+# 2. Slide 18 notes: forward, copy qacc, inverse, compare with applied forces
 # --------------------------------------------------------------------------
-print("\n=== Slide 9 notes: forward-inverse check ===")
+print("\n=== Slide 18 notes: forward-inverse check ===")
 d.qpos[:] = q0
 d.qvel[arm] = [0.5, -1.0]
 d.ctrl[:] = [3.0, -1.0]

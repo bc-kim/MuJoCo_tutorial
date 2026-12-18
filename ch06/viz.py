@@ -13,6 +13,7 @@ This module holds the parts that are the same in every script:
   add_world, ...    extra worlds and marker geoms drawn into v.user_scn
   run_gym_viewer    play one Gymnasium env, one env.step per frame
   play_reach        trained ReachEnv policies, side by side, same goals
+  font, text        labels drawn on rendered frames for the saved videos
 
 Two rules learned the hard way (see ch01):
   * v.set_texts and v.set_figures wait for the render thread, which needs
@@ -21,6 +22,7 @@ Two rules learned the hard way (see ch01):
     (v.viewport.left/bottom), which moves when a side panel is shown.
 """
 
+import threading
 import time
 from dataclasses import dataclass, field
 
@@ -602,3 +604,56 @@ def play_reach(arms, conditions=None, seed0=30_000, speed=1.0, spacing=1.2,
     for e in envs:
         e.close()
     return stats
+
+
+# --------------------------------------------------------------------------
+# Labels on saved video frames and pictures (no window needed)
+# --------------------------------------------------------------------------
+def font(size, bold=False):
+    """DejaVu Sans from matplotlib, so no system fonts are needed."""
+    from pathlib import Path
+
+    import matplotlib
+    from PIL import ImageFont
+    name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+    return ImageFont.truetype(str(Path(matplotlib.get_data_path()) / "fonts/ttf" / name), size)
+
+
+def text(draw, xy, s, fnt, fill=(30, 30, 30), anchor="la", box=(255, 255, 255)):
+    """Text on a rounded box (white by default), readable over the scene."""
+    x0, y0, x1, y1 = draw.textbbox(xy, s, font=fnt, anchor=anchor)
+    draw.rounded_rectangle((x0 - 6, y0 - 4, x1 + 6, y1 + 4), radius=6, fill=box)
+    draw.text(xy, s, font=fnt, fill=fill, anchor=anchor)
+
+
+# --------------------------------------------------------------------------
+# Closing the window: let it finish before the script goes on or exits
+# --------------------------------------------------------------------------
+def _close_waits_for_window():
+    """Make viewer.close() (also run at the end of `with launch_passive(...)`)
+    wait until the window has really gone. The window lives on a background
+    thread that is still tearing itself down when the loop ends; a script
+    that exits meanwhile races with it (glfw.terminate at exit), and the
+    process crashes, so Windows takes a few seconds to close it."""
+    try:
+        import mujoco.viewer as mv
+    except Exception:          # no display libraries: no viewer to fix
+        return
+    if getattr(mv.Handle.close, "waits_for_window", False):
+        return                 # another helper module did it already
+    close = mv.Handle.close
+
+    def close_and_wait(self, timeout=5.0):
+        close(self)
+        me = threading.current_thread()
+        if getattr(me, "_target", None) is mv._launch_internal:
+            return             # called from the window thread (key callback)
+        end = time.perf_counter() + timeout
+        while self._sim() is not None and time.perf_counter() < end:
+            time.sleep(0.005)
+
+    close_and_wait.waits_for_window = True
+    mv.Handle.close = close_and_wait
+
+
+_close_waits_for_window()

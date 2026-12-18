@@ -1,14 +1,22 @@
-"""Lecture 2, slides 3-4: the parts of an MJCF file and the compiler element.
+"""Lecture 2, slides 6-9: elements and attributes, the seven top-level
+sections of an MJCF file, compiler vs option vs default, and the compiler
+element.
 
-One small model uses every top-level section from the slide 3 table
-(compiler, option, default, asset, worldbody, actuator, sensor). Then the
+One small model (a pendulum, the file on slide 6) uses all seven top-level
+sections of slide 7 (compiler, option, default, asset, worldbody, actuator,
+sensor); the script prints what each section created, and the errors for a
+misspelled element and attribute (slide 6). A second model shows where
+compiler, option and default end up after compiling (slide 8): compiler and
+default leave only numbers in mjModel (m.compiler and m.default do not
+exist), option stays as m.opt, and an mjSpec still holds all three. Then the
 same joint range is compiled under different compiler settings to show the
-"small settings, big consequences" of slide 4:
+"small settings, big consequences" of slide 9:
 
   angle            range="0 90" means 90 degrees by default, 90 rad with
                    angle="radian" (about 14 full turns)
   autolimits       a range alone switches the limit on
   inertiafromgeom  where mass and inertia come from
+  meshdir          the folder of the mesh file named in <asset>
 
 The script prints everything to the terminal first, then opens a MuJoCo
 viewer: three pointers on hinges, each compiled from range="0 90" under a
@@ -27,6 +35,8 @@ macOS: mjpython 01_compiler_angle.py            (the viewer needs mjpython)
 """
 
 import argparse
+import os
+import tempfile
 import time
 
 import mujoco
@@ -35,7 +45,7 @@ import numpy as np
 import viz
 
 # --------------------------------------------------------------------------
-# 1. Every top-level section of slide 3 in one file
+# 1. The seven top-level sections of slide 7 in one file (slide 6 shows it)
 # --------------------------------------------------------------------------
 ALL_SECTIONS = """
 <mujoco model="sections">
@@ -62,16 +72,93 @@ ALL_SECTIONS = """
 </mujoco>
 """
 m = mujoco.MjModel.from_xml_string(ALL_SECTIONS)
-print("=== 1. All sections of slide 3 compile into one mjModel ===")
+print("=== 1. The seven top-level sections of slide 7 compile into one "
+      "mjModel ===")
 print(f"nbody={m.nbody} njnt={m.njnt} ngeom={m.ngeom} nmat={m.nmat} "
       f"nu={m.nu} nsensor={m.nsensor}")
+print("What each section created:")
+print("  compiler, option, default -> nothing to count; they set values "
+      "(slide 8)")
+print(f"  asset     -> nmat = {m.nmat}  (material \"blue\")")
+print(f"  worldbody -> nbody = {m.nbody} (world + pendulum), njnt = {m.njnt}, "
+      f"ngeom = {m.ngeom}")
+print(f"  actuator  -> nu = {m.nu}  (motor \"torque\")")
+print(f"  sensor    -> nsensor = {m.nsensor}  (jointpos \"angle\")")
 print(f"joint damping from <default>: {m.dof_damping}")
 print(f"actuator ctrlrange: {m.actuator_ctrlrange}  (ctrllimited switched on "
       f"by autolimits: {bool(m.actuator_ctrllimited[0])})")
 
+# Elements and attributes (slide 6): MuJoCo checks every name against its
+# schema, so a misspelled element or attribute stops the compile.
+print("\nA misspelled name does not compile (slide 6):")
+for wrong, right in [("<jiont ", "<joint "), ('dampng="', 'damping="')]:
+    bad = ALL_SECTIONS.replace(right, wrong, 1)
+    try:
+        mujoco.MjModel.from_xml_string(bad)
+    except ValueError as e:
+        msg = str(e).splitlines()[0].replace("XML Error: ", "")
+        name = wrong.strip(' =<"')
+        print(f"  {name:7s} -> {msg}")
+
 
 # --------------------------------------------------------------------------
-# 2. The angle attribute: the same "0 90" read two ways (slide 4)
+# 2. compiler, option, default: where each one ends up (slide 8)
+# --------------------------------------------------------------------------
+THREE_JOBS = """
+<mujoco>
+  <compiler angle="degree"/>                 <!-- how to read the file -->
+  <option timestep="0.002"/>                 <!-- how to run every step -->
+  <default>                                  <!-- values elements leave out -->
+    <joint damping="0.1"/>
+  </default>
+  <worldbody>
+    <body name="link1">
+      <joint name="j1" type="hinge" axis="0 0 1" range="0 90"/>
+      <geom type="box" size="0.1 0.05 0.02"/>
+      <body name="link2" pos="0.2 0 0">
+        <joint name="j2" type="hinge" axis="0 0 1" damping="0.5"/>
+        <geom type="box" size="0.1 0.05 0.02"/>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>
+"""
+m = mujoco.MjModel.from_xml_string(THREE_JOBS)
+d = mujoco.MjData(m)
+
+
+def lookup(obj, name):
+    """'ok' if obj has the field, else the error Python raises."""
+    try:
+        getattr(obj, name)
+        return "ok"
+    except AttributeError:
+        return "AttributeError"
+
+
+print("\n=== 2. compiler, option, default: what is left after compiling "
+      "(slide 8) ===")
+print(f"compiler: m.jnt_range[0] = {m.jnt_range[0].round(4)}  "
+      f"(range \"0 90\" read in degrees)   "
+      f"m.compiler -> {lookup(m, 'compiler')}")
+print(f"default:  m.dof_damping  = {m.dof_damping}  "
+      f"(j1 from <default>, j2 its own)       "
+      f"m.default  -> {lookup(m, 'default')}")
+mujoco.mj_step(m, d)
+t1 = d.time
+m.opt.timestep = 0.001               # option can change between two steps
+mujoco.mj_step(m, d)
+print(f"option:   m.opt.timestep = 0.002;  set to {m.opt.timestep} between "
+      f"steps: d.time {t1:.3f} -> {d.time:.3f}")
+# Before compiling, an mjSpec (slide 20) still holds all three as written.
+spec = mujoco.MjSpec.from_string(THREE_JOBS)
+print(f"mjSpec:   spec.compiler.degree = {spec.compiler.degree}   "
+      f"spec.joint('j1').range = {spec.joint('j1').range}  (still degrees)   "
+      f"spec.option.timestep = {spec.option.timestep}")
+
+
+# --------------------------------------------------------------------------
+# 3. The angle attribute: the same "0 90" read two ways (slide 9)
 # --------------------------------------------------------------------------
 def hinge_model(compiler: str, joint_attrs: str = 'range="0 90"') -> str:
     return f"""
@@ -86,14 +173,15 @@ def hinge_model(compiler: str, joint_attrs: str = 'range="0 90"') -> str:
 </mujoco>"""
 
 
-print("\n=== 2. compiler angle: range=\"0 90\" ===")
+print("\n=== 3. compiler angle: range=\"0 90\" (slide 9) ===")
+print("jnt_range[upper] after compiling:")
 for compiler in ['<compiler/>',                       # MJCF default: degrees
                  '<compiler angle="degree"/>',
                  '<compiler angle="radian"/>']:
     m = mujoco.MjModel.from_xml_string(hinge_model(compiler))
     upper = m.jnt_range[0, 1]          # always stored in radians
-    print(f"{compiler:28s} -> jnt_range[upper] = {upper:8.4f} rad "
-          f"= {np.degrees(upper):7.1f} deg = {upper / (2 * np.pi):5.2f} turns")
+    print(f"{compiler:27s}-> {upper:7.4f} rad = {upper / (2 * np.pi):5.2f} "
+          f"turns")
 print("The compiled model (and the whole Python API) is always in radians.")
 
 # Menagerie models set angle="radian": check before you mix files.
@@ -103,28 +191,31 @@ unit = ("degree" if spec.compiler.degree else "radian")
 print(f"Menagerie panda.xml compiler angle: {unit}")
 
 # --------------------------------------------------------------------------
-# 3. autolimits: does a range switch the limit on?
+# 4. autolimits: does a range switch the limit on?
 # --------------------------------------------------------------------------
-print("\n=== 3. compiler autolimits ===")
-for compiler in ['<compiler autolimits="true"/>',      # MJCF default
-                 '<compiler autolimits="false"/>']:
+print("\n=== 4. compiler autolimits (slide 9) ===")
+for value in ["true", "false"]:                        # "true" is the default
     try:
-        m = mujoco.MjModel.from_xml_string(hinge_model(compiler))
-        print(f"{compiler:32s} -> jnt_limited = {bool(m.jnt_limited[0])}")
+        m = mujoco.MjModel.from_xml_string(
+            hinge_model(f'<compiler autolimits="{value}"/>'))
+        print(f'autolimits="{value}":{" " * (5 - len(value))} '
+              f"-> jnt_limited = {bool(m.jnt_limited[0])}")
     except ValueError as e:
-        # With autolimits="false" a range without limited="true" is an error
-        first = str(e).splitlines()[0]
-        print(f"{compiler:32s} -> compile error: {first}")
+        # With autolimits="false" a range without limited="true" is an error;
+        # print the first sentence of MuJoCo's message.
+        first = str(e).splitlines()[0].replace("Error: ", "").split(". ")[0]
+        print(f'autolimits="{value}":{" " * (5 - len(value))} '
+              f"-> compile error: {first}")
 m = mujoco.MjModel.from_xml_string(
     hinge_model('<compiler autolimits="false"/>',
                 'range="0 90" limited="true"'))
-print(f"{'autolimits=false + limited=true':32s} -> jnt_limited = "
+print(f'autolimits="false" + limited="true" -> jnt_limited = '
       f"{bool(m.jnt_limited[0])}")
 
 # --------------------------------------------------------------------------
-# 4. inertiafromgeom: where mass and inertia come from
+# 5. inertiafromgeom: where mass and inertia come from
 # --------------------------------------------------------------------------
-print("\n=== 4. compiler inertiafromgeom ===")
+print("\n=== 5. compiler inertiafromgeom (slide 9) ===")
 with_inertial = """
 <mujoco>
   <compiler inertiafromgeom="{flag}"/>
@@ -136,14 +227,56 @@ with_inertial = """
     </body>
   </worldbody>
 </mujoco>"""
-for flag in ["auto", "true"]:
+print(f"<inertial> says 2.5 kg; the box of water gives "
+      f"{1000 * 0.2 * 0.1 * 0.04:.3f} kg (0.2 x 0.1 x 0.04 m, 1000 kg/m^3)")
+for flag in ["auto", "true", "false"]:
     m = mujoco.MjModel.from_xml_string(with_inertial.format(flag=flag))
-    print(f'inertiafromgeom="{flag}": body mass = {m.body_mass[1]:.3f} kg '
-          f"(inertial says 2.5 kg, geom box at 1000 kg/m^3 gives "
-          f"{1000 * 0.2 * 0.1 * 0.04:.3f} kg)")
+    print(f'inertiafromgeom="{flag}":{" " * (5 - len(flag))} body mass = '
+          f"{m.body_mass[1]:.3f} kg")
 print('"auto" (default) uses <inertial> when present, "true" always uses '
       "the geoms.")
-print('"false" requires an <inertial> in every body that moves.')
+no_inertial = with_inertial.replace(
+    '      <inertial pos="0 0 0" mass="2.5" diaginertia="0.01 0.01 0.01"/>\n',
+    '')
+try:
+    mujoco.MjModel.from_xml_string(no_inertial.format(flag="false"))
+except ValueError as e:
+    first = str(e).splitlines()[0].replace("Error: ", "")
+    print(f'"false", no <inertial> -> compile error: {first}')
+
+# --------------------------------------------------------------------------
+# 6. meshdir: the folder; the file name itself is in <asset>
+# --------------------------------------------------------------------------
+print("\n=== 6. compiler meshdir (slide 9) ===")
+TETRA = ("v 0 0 0\nv 0.1 0 0\nv 0 0.1 0\nv 0 0 0.1\n"
+         "f 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n")      # a small tetrahedron
+with tempfile.TemporaryDirectory() as folder:
+    os.makedirs(os.path.join(folder, "assets"))
+    with open(os.path.join(folder, "assets", "link1.obj"), "w") as f:
+        f.write(TETRA)
+    for compiler in ['<compiler meshdir="assets"/>', '<compiler/>']:
+        xml = f"""
+<mujoco>
+  {compiler}
+  <asset>
+    <mesh name="link1" file="link1.obj"/>  <!-- the file name -->
+  </asset>
+  <worldbody>
+    <body>
+      <freejoint/>
+      <geom type="mesh" mesh="link1"/>     <!-- refers to the mesh by name -->
+    </body>
+  </worldbody>
+</mujoco>"""
+        path = os.path.join(folder, "robot.xml")   # paths are relative to it
+        with open(path, "w") as f:
+            f.write(xml)
+        try:
+            mm = mujoco.MjModel.from_xml_path(path)
+            print(f"{compiler:30s} -> opens assets/link1.obj "
+                  f"({mm.mesh_vertnum[0]} vertices)")
+        except ValueError as e:
+            print(f"{compiler:30s} -> {str(e).splitlines()[0]}")
 
 
 # ==========================================================================

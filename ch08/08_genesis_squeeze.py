@@ -1,4 +1,4 @@
-"""Lecture 8, slide 18 (Genesis half): the same squeeze with MPM.
+"""Lecture 8, slide 32 (Genesis half): the same squeeze with MPM.
 
 Two 8 cm cubes in one GPU scene, each between its own parallel gripper
 (squeeze_gripper.xml, the same pads as squeeze_flex.xml):
@@ -8,7 +8,7 @@ Two 8 cm cubes in one GPU scene, each between its own parallel gripper
 
 Same nominal material as 05_flex_squeeze.py: E = 5e4 Pa, nu = 0.3,
 rho = 500 kg/m^3, and the same squeeze schedule (12 cm -> 4 cm -> open).
-If outputs/05_flex_results.json exists (run 05 first), the slide-18 table
+If outputs/05_flex_results.json exists (run 05 first), the slide-32 table
 is printed with both columns.
 
 The first run compiles GPU kernels and can take several minutes.
@@ -210,7 +210,7 @@ def main():
     print(f"Saved {video}  (left: Elastic, right: ElastoPlastic)")
 
     # ----------------------------------------------------------------------
-    # The slide-18 table, if 05_flex_squeeze.py has been run
+    # The slide-32 table, if 05_flex_squeeze.py has been run
     # ----------------------------------------------------------------------
     flex_file = OUT / "05_flex_results.json"
     if flex_file.exists():
@@ -231,7 +231,7 @@ def main():
             ("Time per simulated second", f"{flex['sec_per_sim_sec']:.2f} s (CPU)",
              f"{gen['sec_per_sim_sec']:.2f} s (GPU, 2 cubes)"),
         ]
-        print("\n=== Slide 18: Flex (StVK) vs Genesis MPM Elastic ===")
+        print("\n=== Slide 32: Flex (StVK) vs Genesis MPM Elastic ===")
         print(f"  {'':34s} {'MuJoCo Flex':>26s} {'Genesis MPM':>26s}")
         for label, a, b in rows:
             print(f"  {label:34s} {a:>26s} {b:>26s}")

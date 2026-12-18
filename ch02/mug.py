@@ -1,4 +1,4 @@
-"""Lecture 2, slides 16-23: helper that builds the mug used in the collision demos.
+"""Lecture 2, slides 14 and 24-38: helper that builds the mug used in the collision demos.
 
 The slides use "mug.obj" as the running example. So that every script runs
 without downloading anything, this module builds a mug from simple pieces:
@@ -10,7 +10,7 @@ The two parts are concatenated, not merged with a boolean, so the mesh has
 overlapping parts. MuJoCo does not care (it collides the convex hull), and
 CoACD repairs the mesh in its preprocessing step before cutting it.
 
-It also wraps CoACD (slide 22) and caches the convex pieces in outputs/, so
+It also wraps CoACD (slide 35) and caches the convex pieces in outputs/, so
 the demo scripts do not have to decompose the mug again every time.
 
 Run:   python mug.py        (writes outputs/mug.obj and prints its size)
@@ -37,7 +37,7 @@ HANDLE_T = 0.006  # radius of the handle tube
 
 
 def cup_mesh(sections: int = 48) -> trimesh.Trimesh:
-    """A closed cup: revolve the cross-section from slide 16 around z."""
+    """A closed cup: revolve the cross-section from slide 27 around z."""
     r_in = R_OUT - WALL
     # Half cross-section in the (r, z) plane, from the axis at the bottom,
     # out, up the outside, over the rim, down the inside, back to the axis.
@@ -104,6 +104,27 @@ def write_mug(path: Path | None = None) -> Path:
     return path
 
 
+def solid_mesh() -> trimesh.Trimesh:
+    """Cup and handle merged into ONE closed solid, as CAD exports a part
+    (slides 34 and 38). Needs a boolean backend: pip install manifold3d."""
+    try:
+        return trimesh.boolean.union([cup_mesh(), handle_mesh()])
+    except Exception as err:  # no backend installed
+        raise SystemExit("Merging cup and handle needs a boolean backend: "
+                         "pip install manifold3d") from err
+
+
+def write_solid(path: Path | None = None, scale: float = 1.0) -> Path:
+    """Save the merged mug (default: outputs/mug_solid.obj). scale=1000
+    writes it in millimetres, as many CAD tools export by default."""
+    path = path or OUT / "mug_solid.obj"
+    path.parent.mkdir(exist_ok=True)
+    mesh = solid_mesh()
+    mesh.apply_scale(scale)
+    mesh.export(path)
+    return path
+
+
 def decompose(threshold: float = 0.05, seed: int = 0, verbose: bool = True):
     """Run CoACD on the mug, cached in outputs/mug_coacd_<threshold>/.
 
@@ -125,7 +146,7 @@ def decompose(threshold: float = 0.05, seed: int = 0, verbose: bool = True):
             print(f"  (loaded {info['k']} CoACD pieces from {folder.name}/)")
         return parts, info["seconds"]
 
-    # This is the slide 22 code, with the mesh built here instead of loaded.
+    # This is the slide 35 code, with the mesh built here instead of loaded.
     coacd.set_log_level("error")
     mesh = trimesh.load(write_mug(), force="mesh")
     start = time.perf_counter()
@@ -153,7 +174,7 @@ def mug_spec(threshold: float | None = None, free: bool = False,
                     collides as its convex hull.
     threshold=0.05  Model B: the mesh is visual only (contype = conaffinity
                     = 0, group 2); each CoACD piece is one mesh asset and one
-                    collision geom (group 3) on the same body (slide 22).
+                    collision geom (group 3) on the same body (slide 35).
     free=True gives the mug a free joint and the same explicit inertial in
     both models, so the two differ only in their collision geometry.
     """

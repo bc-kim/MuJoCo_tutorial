@@ -1,4 +1,4 @@
-<!-- Lecture 1: the falling box from slide 18, as a model file.
+<!-- Lecture 1: the falling box from slide 34, as a model file (opened on slide 32).
      Open it in the viewer with:  python -m mujoco.viewer --mjcf=falling_box.xml -->
 <mujoco model="falling_box">
   <option timestep="0.002" gravity="0 0 -9.81"/>

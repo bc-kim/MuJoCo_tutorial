@@ -1,4 +1,4 @@
-"""Lecture 5, slides 3-4: forward kinematics, inverse kinematics and the Jacobian.
+"""Lecture 5, slides 7-8: forward kinematics, inverse kinematics and the Jacobian.
 
   Forward kinematics   q -> x     one answer, computed by mj_forward
   Inverse kinematics   x -> q     none, one or many answers
@@ -7,8 +7,9 @@
 The script uses the Menagerie Franka Panda with a box on the floor
 (pick_place_scene.xml) and a "tcp" site between the fingertips.
 
-The script prints everything to the terminal first, then opens a MuJoCo
-viewer: the seven columns of the position Jacobian drawn as arrows at the
+The script prints everything to the terminal first and saves the slide-7
+picture outputs/ik_two_answers.png (one target, two IK answers), then opens
+a MuJoCo viewer: the seven columns of the position Jacobian drawn as arrows at the
 tcp (column i = how the tcp moves per rad of joint i). One joint at a time
 swings back and forth; a white arrow shows the linear prediction J dq from
 the start pose and the orange trace the true path, so you see where the
@@ -19,7 +20,7 @@ linearisation holds. Panels list J and compare dx with J dq; the plots show
   IK answers of part 2 as ghosts.
 
 Run:   python 01_jacobian.py
-       python 01_jacobian.py --no-window    (terminal output only)
+       python 01_jacobian.py --no-window    (terminal output and the picture)
 macOS: mjpython 01_jacobian.py
 """
 
@@ -45,21 +46,21 @@ reset_home(m, d)
 ee = m.site("tcp").id          # slide code calls the end-effector site "ee"
 
 # --------------------------------------------------------------------------
-# 1. Forward kinematics: one q gives exactly one hand pose (slide 3)
+# 1. Forward kinematics: one q gives exactly one hand pose (slide 7)
 # --------------------------------------------------------------------------
 print("=== 1. Forward kinematics ===")
 print(f"arm q    = {d.qpos[:7]}")
 print(f"tcp pos  = {d.site_xpos[ee]}  (computed by mj_forward)")
 
 # --------------------------------------------------------------------------
-# 2. Inverse kinematics: one target, many answers (slide 3, notes)
+# 2. Inverse kinematics: one target, many answers (slide 7, notes)
 # --------------------------------------------------------------------------
 # Solve the same target from two different starting postures. The 7-joint
 # arm has one more joint than a 6-D pose needs, and here we only ask for a
 # 3-D position, so the solutions differ but both reach the target.
 print("\n=== 2. Inverse kinematics: same target, different answers ===")
 target = np.array([0.45, 0.15, 0.30])
-d_plan = mujoco.MjData(m)      # planning copy, as on slide 6
+d_plan = mujoco.MjData(m)      # planning copy, as on slide 12
 ik_answers = []                # kept for the viewer
 for start_j1 in (0.0, 1.0):
     reset_home(m, d_plan)
@@ -69,8 +70,46 @@ for start_j1 in (0.0, 1.0):
     ik_answers.append(q)
     print(f"start joint1 = {start_j1:.1f} -> q = {q[:7]}, error = {err * 1e3:.3f} mm")
 
+def ik_answers_picture():
+    """The picture on slide 10: the two IK answers of section 2 in one scene,
+    the first solid, the second as an orange ghost; both put the tcp on the
+    red target. Saved to outputs/ik_two_answers.png."""
+    from PIL import Image, ImageDraw
+    from panda_scene import OUT, make_camera
+    m.vis.global_.offwidth, m.vis.global_.offheight = 1280, 720
+    dd = mujoco.MjData(m)
+    reset_home(m, dd)
+    dd.qpos[:7] = ik_answers[0][:7]
+    mujoco.mj_forward(m, dd)
+    dg = mujoco.MjData(m)
+    reset_home(m, dg)
+    dg.qpos[:7] = ik_answers[1][:7]
+    mujoco.mj_forward(m, dg)
+    opt, pert = mujoco.MjvOption(), mujoco.MjvPerturb()
+    cam = make_camera(lookat=(0.22, 0.08, 0.32), distance=1.45, azimuth=165, elevation=-42)
+    with mujoco.Renderer(m, 720, 1280) as r:
+        r.update_scene(dd, cam)
+        viz.add_ghost(r.scene, m, dg, opt, pert, (1.0, 0.6, 0.2, 0.45))
+        viz.add_sphere(r.scene, target, 0.03, (0.9, 0.15, 0.15, 1))
+        img = Image.fromarray(r.render())
+    draw = ImageDraw.Draw(img)
+    big = viz.font(30, bold=True)
+    viz.text(draw, (24, 22), "One target (red), two IK answers", big)
+    viz.text(draw, (24, 70), f"solid: start joint1 = 0     q1 = {ik_answers[0][0]:.2f}, q3 = {ik_answers[0][2]:.2f} rad",
+             viz.font(24))
+    viz.text(draw, (24, 110), f"orange: start joint1 = 1   q1 = {ik_answers[1][0]:.2f}, q3 = {ik_answers[1][2]:.2f} rad",
+             viz.font(24), fill=(170, 90, 20))
+    OUT.mkdir(exist_ok=True)
+    png = OUT / "ik_two_answers.png"
+    img.save(png)
+    print(f"Saved {png}")
+
+
+ik_answers_picture()
+
+
 # --------------------------------------------------------------------------
-# 3. The Jacobian (slide 4 code, unchanged)
+# 3. The Jacobian (slide 8 code, unchanged)
 # --------------------------------------------------------------------------
 print("\n=== 3. Jacobian of the tcp site ===")
 jacp = np.zeros((3, m.nv))  # position
@@ -118,7 +157,7 @@ print(f"|mj_jacBody(hand) - mj_jacSite|     = {np.abs(jp_body - jacp).max():.3f}
 print("Rotation part: every point on a rigid body has the same jacr.")
 
 # --------------------------------------------------------------------------
-# 5. Why mj_forward first (slide 4, notes)
+# 5. Why mj_forward first (slide 8, notes)
 # --------------------------------------------------------------------------
 print("\n=== 5. Stale Jacobian: change qpos without mj_forward ===")
 d.qpos[1] += 0.5                      # bend joint 2 by 0.5 rad

@@ -1,5 +1,5 @@
 <!--
-  Lecture 4, slide 8: tendons.
+  Lecture 4, slide 15: tendons.
 
   Left:  a two-joint finger (pip, dip) closed by ONE motor on a fixed tendon,
          exactly the MJCF on the slide. Joint springs (stiffness) open it again.
@@ -56,7 +56,7 @@
   </worldbody>
 
   <tendon>
-    <!-- Slide 8, verbatim: a weighted sum of joint positions -->
+    <!-- Slide 15, verbatim: a weighted sum of joint positions -->
     <fixed name="finger">
       <joint joint="pip" coef="1"/>
       <joint joint="dip" coef="1"/>
@@ -71,7 +71,7 @@
   </tendon>
 
   <actuator>
-    <!-- Slide 8, verbatim (ctrlrange added for the viewer slider) -->
+    <!-- Slide 15, verbatim (ctrlrange added for the viewer slider) -->
     <motor name="finger" tendon="finger" gear="1" ctrlrange="0 1"/>
   </actuator>
 </mujoco>

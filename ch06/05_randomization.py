@@ -1,12 +1,12 @@
-"""Lecture 6, slides 15-18: domain randomization and action delay, checked in code.
+"""Lecture 6, slides 23, 25-27: domain randomization and action delay, checked in code.
 
-  1. What one randomized reset changes (slides 16-17): masses, motor strength,
+  1. What one randomized reset changes (slides 25-26): masses, motor strength,
      delay, noise. Nominal values are stored once and never touched.
-  2. The bug the slide 17 note warns about: scaling the already randomized
+  2. The bug slide 26 warns about: scaling the already randomized
      values makes the parameters drift further every episode.
-  3. Motor strength of a POSITION actuator: scaling actuator_gear (slide 17
-     code) vs scaling gainprm[0] and biasprm[1] together (slide 17 notes).
-  4. The delay buffer of slide 18: when does a new command reach d.ctrl?
+  3. Motor strength of a POSITION actuator: scaling actuator_gear (the first
+     version of slide 26) vs scaling gainprm[0] and biasprm[1] together (slide 26).
+  4. The delay buffer of slide 27: when does a new command reach d.ctrl?
   5. Encoder noise goes into the observation, never into d.qpos.
 
 The script prints all five parts to the terminal, then opens:
@@ -102,11 +102,11 @@ def main():
     q_nom = hold_pose(m0, target)
 
     m_gear = mujoco.MjModel.from_xml_path(str(ARM_XML))
-    m_gear.actuator_gear[:, 0] *= 1.1                     # slide 17 code
+    m_gear.actuator_gear[:, 0] *= 1.1                     # first version of slide 26
     q_gear = hold_pose(m_gear, target)
 
     m_kp = mujoco.MjModel.from_xml_path(str(ARM_XML))
-    m_kp.actuator_gainprm[:, 0] *= 1.1                    # slide 17 notes
+    m_kp.actuator_gainprm[:, 0] *= 1.1                    # slide 26
     m_kp.actuator_biasprm[:, 1] *= 1.1
     q_kp = hold_pose(m_kp, target)
 
@@ -121,7 +121,7 @@ def main():
     print("actuator_gear is the right knob only for motor (torque) actuators.")
 
     # ----------------------------------------------------------------------
-    # 4. The delay buffer (slide 18)
+    # 4. The delay buffer (slide 27)
     # ----------------------------------------------------------------------
     print("\n=== 4. Delay buffer: a new command at policy step 3 ===")
     delayed = {}
@@ -147,6 +147,7 @@ def main():
     print(f"d.qpos[:3]  = {env.d.qpos[:3].round(4)}   (the true state)")
     print(f"obs[:3]     = {obs[:3].round(4)}   (what the policy sees, +- 5 mrad noise)")
 
+    arms_video()
     if not args.no_window:
         print("\nOpening the viewer: close it to see the plot.")
         show_viewer()
@@ -171,6 +172,119 @@ POSES = np.array([                              # sideways, seen from the front
 
 def command(t):
     return POSES[min(int(t), len(POSES) - 1)].astype(np.float32)
+
+
+def project(scn, p, w, h):
+    """Pixel position of the world point p in the last rendered scene."""
+    cams = [scn.camera[0], scn.camera[1]]          # left and right eye: average
+    pos = np.mean([c.pos for c in cams], axis=0)
+    fwd = np.mean([c.forward for c in cams], axis=0)
+    up = np.mean([c.up for c in cams], axis=0)
+    c = cams[0]
+    right = np.cross(fwd, up)
+    v = np.asarray(p) - pos
+    z = v @ fwd
+    half_h = (c.frustum_top - c.frustum_bottom) / 2
+    half_w = half_h * w / h
+    x = (v @ right) / z * c.frustum_near / half_w
+    y = (v @ up) / z * c.frustum_near / half_h
+    return (x + 1) / 2 * w, (1 - y) / 2 * h
+
+
+def arms_video(path=OUT / "randomized_arms.mp4", episodes=2, fps=50):
+    """Video for slide 23: the nominal arm and four randomized arms get the
+    same joint commands (POSES, 1 s each). Two resets, so every arm draws new
+    masses, motor strengths, delay and push. Joint 2 of every arm is plotted
+    along the bottom against the command (white)."""
+    import mediapy as media
+    from PIL import Image, ImageDraw
+
+    from viz import COLORS, add_arrow, add_geom, add_world, font, text, tint_arm
+
+    W, H, PH = 1280, 720, 190                       # frame, plot strip height
+    envs = [ReachEnv(randomize=(i > 0)) for i in range(N_WORLDS)]
+    colors = [(0.6, 0.6, 0.6)] + COLORS[:N_WORLDS - 1]
+    for e, rgb in zip(envs, colors):
+        tint_arm(e.m, rgb)
+        e.m.geom_rgba[e.m.body_geomadr[e.m.body("goal").id], 3] = 0   # no goal here
+    m0 = envs[0].m
+    m0.geom_size[m0.geom("floor").id, :2] = [1.5, SPACING * N_WORLDS]
+    m0.geom_pos[m0.geom("floor").id, 1] = -SPACING * (N_WORLDS - 1) / 2
+    offsets = [np.array([0.0, -SPACING * i, 0.0]) for i in range(N_WORLDS)]
+    i2 = m0.body("link2").id
+    renderer = mujoco.Renderer(m0, height=H - PH, width=W)
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = [0.0, -SPACING * (N_WORLDS - 1) / 2, 0.5]
+    cam.distance, cam.azimuth, cam.elevation = 3.3, 0, -6         # nominal on the left
+    opt, pert = mujoco.MjvOption(), mujoco.MjvPerturb()
+    fs, fn, fb = font(17), font(21, bold=True), font(24, bold=True)
+    rgb255 = [tuple(int(255 * c) for c in col) for col in colors]
+    frames = []
+    for ep in range(1, episodes + 1):
+        for i, e in enumerate(envs):
+            e.reset(seed=1000 * ep + i)              # as in the viewer
+        traces = [[] for _ in range(N_WORLDS + 1)]
+        while envs[0].d.time < EPISODE_TIME - 1e-9:
+            a = command(envs[0].d.time)
+            for i, e in enumerate(envs):
+                e.step(a)
+                traces[i].append(e.d.qpos[1])
+            traces[-1].append(a[1])
+            renderer.update_scene(envs[0].d, camera=cam)
+            scn = renderer.scene
+            for i, e in enumerate(envs):
+                if i > 0:
+                    add_world(scn, opt, pert, e.m, e.d, offsets[i])
+                    add_geom(scn, mujoco.mjtGeom.mjGEOM_CYLINDER, [0.08, 0.05, 0],
+                             offsets[i] + [0, 0, 0.05], [0.3, 0.3, 0.3, 1])
+                fpush = e.d.xfrc_applied[e.push_body, :3]
+                if np.any(fpush):
+                    pt = e.d.xpos[e.push_body] + offsets[i]
+                    n = np.linalg.norm(fpush)
+                    add_arrow(scn, pt - fpush / n * (0.15 + n / 40), pt, [1, 0.1, 0.1, 1],
+                              width=0.03)
+            img = Image.new("RGB", (W, H), (255, 255, 255))
+            img.paste(Image.fromarray(renderer.render()), (0, 0))
+            draw = ImageDraw.Draw(img)
+            text(draw, (20, 16), f"The same commands for five arms   reset {ep}   "
+                 f"t = {envs[0].d.time:.2f} s", fb)
+            for i, e in enumerate(envs):
+                x, _ = project(scn, offsets[i] + [0, 0, 0.0], W, H - PH)
+                n = np.linalg.norm(e.push)
+                push = (f"push {n:.1f} N at {e.push_time:.1f} s" if 0 < n < 10 else
+                        f"push {n:.0f} N at {e.push_time:.1f} s" if n else "no push")
+                lines = ["nominal" if i == 0 else f"random {i}",
+                         f"link 2: {e.m.body_mass[i2]:.2f} kg",
+                         f"kp {e.m.actuator_gainprm[1, 0]:.0f}, delay {e.delay * 20} ms", push]
+                for k, line in enumerate(lines):
+                    text(draw, (x, H - PH - 112 + 26 * k), line, fn if k == 0 else fs,
+                         fill=rgb255[i] if k == 0 and i > 0 else (30, 30, 30), anchor="ma")
+            # plot strip: joint 2 of every arm and the command
+            x0, x1, y0, y1 = 120, W - 30, H - PH + 30, H - 28
+            draw.rectangle((x0, y0, x1, y1), outline=(160, 160, 160))
+            draw.text((14, (y0 + y1) / 2), "joint 2\n[rad]", font=fs, fill=(60, 60, 60), anchor="lm")
+            for v in (0.0, 0.5, 1.0, 1.5):
+                yy = y1 - (v + 0.2) / 1.8 * (y1 - y0)
+                draw.line((x0, yy, x1, yy), fill=(225, 225, 225))
+                draw.text((x0 - 6, yy), f"{v:.1f}", font=fs, fill=(90, 90, 90), anchor="rm")
+            for k, tr in enumerate(traces):
+                if len(tr) < 2:
+                    continue
+                pts = [(x0 + (x1 - x0) * (j + 1) * 0.02 / EPISODE_TIME,
+                        y1 - (q + 0.2) / 1.8 * (y1 - y0)) for j, q in enumerate(tr)]
+                col = (40, 40, 40) if k == N_WORLDS else rgb255[k]
+                draw.line(pts, fill=col, width=3 if k == N_WORLDS else 2)
+            draw.text((x1, y0 - 6), "black: command   colours: the five arms",
+                      font=fs, fill=(60, 60, 60), anchor="rd")
+            frames.append(np.asarray(img))
+        frames += [frames[-1]] * (fps // 2)         # half a second between resets
+    renderer.close()
+    import shutil
+    if shutil.which("ffmpeg") is None:  # no ffmpeg on PATH: use the copy from pip (imageio-ffmpeg)
+        import imageio_ffmpeg
+        media.set_ffmpeg(imageio_ffmpeg.get_ffmpeg_exe())
+    media.write_video(str(path), frames, fps=fps)
+    print(f"Saved {path} ({len(frames)} frames, {episodes} resets)")
 
 
 def show_viewer():
@@ -296,7 +410,7 @@ def plot_checks(right, wrong, target, q_nom, q_gear, q_kp, delayed, show):
     ax.axvline(3, color="gray", lw=0.8)
     ax.text(3.05, 0.25, "new command\nchosen at step 3", fontsize=8)
     ax.set(xlabel="policy step (20 ms)", ylabel="ctrl[0] applied to the motor",
-           title="The delay buffer (slide 18)")
+           title="The delay buffer (slide 27)")
     ax.legend(fontsize=8)
     fig.tight_layout()
     png = OUT / "randomization.png"

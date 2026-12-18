@@ -1,4 +1,4 @@
-"""Lecture 1, slides 13-15: mjModel, mjData and the Python bindings.
+"""Lecture 1, slides 24-26, 29 and 30: mjModel, mjData and the Python bindings.
 
   mjModel  what the robot is      constant while the simulation runs
   mjData   where the robot is now changes at every step
@@ -22,6 +22,8 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+import viz  # noqa: F401  (closing the viewer window waits until it is gone)
+
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
 OUT.mkdir(exist_ok=True)
@@ -30,7 +32,7 @@ m = mujoco.MjModel.from_xml_path(str(HERE / "falling_box.xml"))
 d = mujoco.MjData(m)
 
 # --------------------------------------------------------------------------
-# 1. mjModel: the constant description (slide 13, left column)
+# 1. mjModel: the constant description (slides 24-25)
 # --------------------------------------------------------------------------
 print("=== mjModel: what the robot is ===")
 print(f"nq (position coordinates) = {m.nq}")  # 7: x, y, z + quaternion
@@ -44,7 +46,7 @@ print(f"opt.timestep  = {m.opt.timestep}")
 print(f"opt.gravity   = {m.opt.gravity}")
 
 # --------------------------------------------------------------------------
-# 2. mjData: the changing state (slide 13, right column)
+# 2. mjData: the changing state (slides 24 and 26)
 # --------------------------------------------------------------------------
 print("\n=== mjData: where the robot is now ===")
 print(f"time = {d.time}")
@@ -59,7 +61,7 @@ mujoco.mj_forward(m, d)
 print(f"xpos after  mj_forward =\n{d.xpos}")
 
 # --------------------------------------------------------------------------
-# 3. Named access: no index bookkeeping (slide 15)
+# 3. Named access: no index bookkeeping (slide 29)
 # --------------------------------------------------------------------------
 print("\n=== Named access ===")
 print(f'd.body("box").xpos       = {d.body("box").xpos}')
@@ -69,7 +71,7 @@ print(f'm.geom("floor").friction = {m.geom("floor").friction}')
 print(f'm.body("box").mass       = {m.body("box").mass}')
 
 # --------------------------------------------------------------------------
-# 4. NumPy views share memory with the C engine (slide 15)
+# 4. NumPy views share memory with the C engine (slides 29-30)
 # --------------------------------------------------------------------------
 print("\n=== NumPy views share memory ===")
 mujoco.mj_resetData(m, d)
@@ -84,6 +86,37 @@ print("Without .copy(), every stored z is the latest one:",
       [f"{q[2]:.6f}" for q in wrong])
 print("With    .copy(), each step keeps its own z:       ",
       [f"{q[2]:.6f}" for q in right])
+# Each entry is the whole qpos (7 numbers: x, y, z, quaternion), not one number.
+# The wrong list holds one array three times: d.qpos itself (slide 30).
+print("wrong[0] is wrong[1] is wrong[2] is d.qpos:", wrong[0] is wrong[1] is wrong[2] is d.qpos)
+for i in range(3):
+    print(f"  wrong[{i}] = {np.round(wrong[i], 6)}    right[{i}] = {np.round(right[i], 6)}")
+
+# Why: d.qpos is not a copy of the numbers. It is a window onto MuJoCo's own
+# memory, which mj_step overwrites in place (slide 30).
+a = np.array([1.0, 2.0, 3.0])
+b = a                            # a second name for the SAME array
+c = a.copy()                     # a new array with its own memory
+b[0] = 100.0
+print(f"plain NumPy: after b[0] = 100 -> a = {a}, b = {b}, c = {c}")
+
+addr = d.qpos.ctypes.data        # where the numbers live
+mujoco.mj_step(m, d)
+print(f"d.qpos owns its memory: {d.qpos.flags['OWNDATA']}; "
+      f"same address after mj_step: {d.qpos.ctypes.data == addr}")
+
+z_one = d.qpos[2]                # one number: copied out as a float
+z_slice = d.qpos[0:3]            # a slice: still a window
+mujoco.mj_step(m, d)
+print(f"one number kept {z_one:.6f}; the slice now shows {z_slice[2]:.6f}")
+
+saved_view, saved_copy = d.qpos, d.qpos.copy()
+for _ in range(50):
+    mujoco.mj_step(m, d)
+d.qpos[:] = saved_view           # same memory: restores nothing
+print(f"restore from the view: z = {d.qpos[2]:.4f}")
+d.qpos[:] = saved_copy
+print(f"restore from the copy: z = {d.qpos[2]:.4f}")
 
 # Writing into the arrays changes the simulation directly.
 d.qpos[2] = 2.0                  # lift the box to 2 m
@@ -105,7 +138,7 @@ for i, di in enumerate(datas):
     print(f"data {i}: t = {di.time:.3f} s, z = {di.qpos[2]:.4f} m")
 
 # --------------------------------------------------------------------------
-# 6. Save what you built (slide 15)
+# 6. Save what you built (slide 29)
 # --------------------------------------------------------------------------
 out = OUT / "falling_box_saved.xml"
 mujoco.mj_saveLastXML(str(out), m)
@@ -173,7 +206,7 @@ def make_height_figure():
     fig.flg_legend = 1
     fig.gridsize[:] = [4, 4]
     fig.range[0] = [0, RESET_AFTER]   # fixed x axis: one drop
-    fig.range[1] = [0, 3.2]           # fixed y axis: highest drop height
+    fig.range[1] = [0, 3]             # fixed y axis; MjvFigure rounds limits out to whole ticks
     fig.figurergba[3] = 0.6           # semi-transparent background
     fig.xformat = "%.1f"              # default "%.0f" rounds the ticks
     fig.yformat = "%.1f"
@@ -258,6 +291,8 @@ def show_viewer():
             # calling them inside it freezes the viewer (deadlock).
             font = mujoco.mjtFontScale.mjFONTSCALE_150
             grid = mujoco.mjtGridPos
+            if not v.is_running():   # window closed: the call would wait forever
+                break
             v.set_texts([
                 (font, grid.mjGRID_TOPLEFT, *model_text),
                 (font, grid.mjGRID_TOPRIGHT, *data_panel(datas)),
@@ -271,6 +306,8 @@ def show_viewer():
             if vp is not None and vp.width > 0:
                 # vp.left is non-zero when a side UI panel is shown.
                 w, h = vp.width // 4, vp.height // 4
+                if not v.is_running():   # window closed: the call would wait forever
+                    break
                 v.set_figures((mujoco.MjrRect(vp.left + vp.width - w,
                                               vp.bottom, w, h), fig))
 

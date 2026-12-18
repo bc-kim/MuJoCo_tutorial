@@ -12,12 +12,12 @@
     Things that cannot be written in this file, because they change bodies or
     geoms defined inside panda.xml, are added in panda_scene.py with MjSpec:
       * a "tcp" site (tool centre point) between the fingertips
-      * condim and friction of the fingertip pads (slide 10)
+      * condim and friction of the fingertip pads (slide 18)
   -->
   <include file="PANDA_DIR/scene.xml"/>
   <compiler meshdir="PANDA_DIR/assets"/>
 
-  <!-- Slide 10: elliptic friction cones and a high impratio reduce creep. -->
+  <!-- Slide 18: elliptic friction cones and a high impratio reduce creep. -->
   <option cone="elliptic" impratio="10"/>
 
   <worldbody>

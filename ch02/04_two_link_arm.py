@@ -1,4 +1,9 @@
-"""Lecture 2, slide 8: a two-link arm in MJCF (two_link.xml).
+"""Lecture 2, slides 5, 10 and 15: a two-link arm in MJCF (two_link.xml).
+
+Slide 5 shows the loop of section 4 (load, MjData, while/mj_step) as the shape
+of every simulation script, with the qvel it prints once per second. Slide 10 draws this model as a tree of bodies and shows sections 1 and 3 below
+(parents, positions in the parent frame, the tip when j1 turns 90 degrees);
+slide 15 shows the XML, the defaults and the swing video.
 
 Reads the model as a tree, shows what the <default> block filled in, checks
 the end-effector site against forward kinematics by hand, then lets the arm
@@ -11,6 +16,8 @@ The viewer shows the tree and the default values in a panel, the site 'ee'
 next to a yellow ghost sphere at the hand-computed position (they coincide),
 a trail of the end effector, and plots of the joint velocities decaying.
 Space pauses, Right arrow steps once while paused, Backspace restarts.
+
+It also writes outputs/two_link_swing.mp4, the video on slide 15 (no window needed).
 
 Run:   python 04_two_link_arm.py               (opens the viewer)
        python 04_two_link_arm.py --speed 0.25  (slow motion)
@@ -92,6 +99,7 @@ def run(headless: bool, duration: float = 5.0, speed: float = 1.0):
     if headless:
         while d.time < duration:
             mujoco.mj_step(m, d)
+            mujoco.mj_kinematics(m, d)    # site_xpos for the new qpos
             report()
         return
     show_viewer(report, speed)
@@ -133,6 +141,7 @@ def show_viewer(report, speed):
 
     def tick():
         mujoco.mj_step(m, d)
+        mujoco.mj_kinematics(m, d)    # after mj_step, site_xpos is one step old
         report()
         k = round(d.time / m.opt.timestep)
         if k % 5 == 0:
@@ -195,6 +204,52 @@ def show_viewer(report, speed):
             viz.pace(frame_start, frame_dt)
 
 
+def arm_video(seconds: float = 5.0):
+    """The video on slide 15: the free swing of run(), seen from above, with
+    the site 'ee', the hand-computed position (gold ring) and a trail.
+    Saved to outputs/two_link_swing.mp4."""
+    out = HERE / "outputs"
+    out.mkdir(exist_ok=True)
+    spec = mujoco.MjSpec.from_file(str(HERE / "two_link.xml"))
+    viz.studio(spec)
+    spec.geom("floor").size = [4, 4, 0.1]      # a larger floor for the wide video frame
+    mv = spec.compile()
+    dv = mujoco.MjData(mv)
+    dv.qvel[:] = [3.0, -6.0]                     # the same start as run()
+    mujoco.mj_forward(mv, dv)
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = [0.0, 0.0, 0.1]
+    cam.distance, cam.azimuth, cam.elevation = 1.3, 90, -62
+    trail = deque(maxlen=90)
+    mid, small = viz.font(24), viz.font(22)
+
+    def advance(t):
+        while dv.time < t - 1e-9:
+            mujoco.mj_step(mv, dv)
+            mujoco.mj_kinematics(mv, dv)          # after mj_step, site_xpos is one step old
+            if round(dv.time / mv.opt.timestep) % 10 == 0:
+                trail.append(dv.site("ee").xpos.copy())
+
+    def decorate(scn):
+        for k, p in enumerate(trail):
+            viz.add_geom(scn, mujoco.mjtGeom.mjGEOM_SPHERE, [0.006] * 3, p,
+                         (0.2, 0.7, 0.35, 0.25 + 0.75 * k / max(len(trail), 1)))
+        viz.add_geom(scn, mujoco.mjtGeom.mjGEOM_SPHERE, [0.034] * 3, ee_by_hand(*dv.qpos),
+                     (1.0, 0.75, 0.1, 0.45))
+
+    def overlay(draw, scn):
+        ee, fk = dv.site("ee").xpos, ee_by_hand(*dv.qpos)
+        lines = [f"t = {dv.time:.2f} s    qvel = [{dv.qvel[0]:6.2f} {dv.qvel[1]:6.2f}] rad/s",
+                 f"site ee      = [{ee[0]:7.4f} {ee[1]:7.4f} {ee[2]:.2f}]",
+                 f"FK by hand   = [{fk[0]:7.4f} {fk[1]:7.4f} {fk[2]:.2f}]  (gold)"]
+        for k, ln in enumerate(lines):
+            viz.text(draw, (24, 22 + 36 * k), ln, mid, fill=(40, 40, 40))
+        viz.text(draw, (24, 690), "damping 0.1 from <default> slows both joints   green: end-effector trail",
+                 small, fill=(70, 70, 70), anchor="ls", box=False)
+
+    viz.record(mv, dv, advance, seconds, cam, out / "two_link_swing.mp4", decorate, overlay)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-window", "--headless", action="store_true",
@@ -203,4 +258,5 @@ if __name__ == "__main__":
     parser.add_argument("--speed", type=float, default=1.0,
                         help="playback speed in the viewer (1 = real time)")
     args = parser.parse_args()
+    arm_video()
     run(args.no_window, speed=args.speed)

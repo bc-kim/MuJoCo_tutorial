@@ -1,4 +1,4 @@
-"""Lecture 8, slide 18 (MuJoCo half): squeezing a soft cube with a gripper.
+"""Lecture 8, slide 32 (MuJoCo half): squeezing a soft cube with a gripper.
 
 An 8 cm soft cube (young 5e4 Pa, poisson 0.3, 0.256 kg) sits on the floor.
 Two position-controlled pads close from 12 cm to 4 cm apart (half the cube's
@@ -9,7 +9,7 @@ Three material models, same squeeze:
   B. Neo-Hookean     flex.elastic3d = 1, set through MjSpec (no MJCF attribute)
   C. Elasto-plastic  StVK + <elasticity yield="0.05">  (new in MuJoCo 4.0)
 
-Printed: the slide-18 table entries for Flex (shape under squeeze, recovery,
+Printed: the slide-32 table entries for Flex (shape under squeeze, recovery,
 contact stability, time per simulated second). 08_genesis_squeeze.py does
 the same with Genesis MPM and prints both columns side by side.
 

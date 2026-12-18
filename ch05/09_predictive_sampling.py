@@ -1,4 +1,4 @@
-"""Lecture 5, slides 13, 15, 17 and 20: sampling-based MPC (predictive sampling).
+"""Lecture 5, slides 25, 28, 30, 33 and 38: sampling-based MPC (predictive sampling).
 
 MJPC is a C++ application built from source and is not available here, so
 this is a small Python version of its simplest planner, predictive sampling
@@ -8,24 +8,24 @@ Every control step (50 Hz):
   1. Measure   read the state of the real simulation
   2. Imagine   roll out the nominal plan + N noisy copies of it over the
                horizon with mujoco.rollout (C++, multi-threaded), on a
-               planning model with a coarser time step (10 ms, slide 14)
+               planning model with a coarser time step (10 ms, slide 26)
   3. Act       keep the cheapest plan, apply its first action, shift it
 
 The plan: arm joint targets (ctrl of the position actuators) at a few knots,
 linearly interpolated in time (a first-order spline).
 
-Cost (slide 17):  J = sum over t of  sum_i  w_i * n_i(r_i)
+Cost (slide 33):  J = sum over t of  sum_i  w_i * n_i(r_i)
   hand - target position   w = 1      smooth-abs norm sqrt(r^2 + p^2) - p
   control effort           w = 0.01   quadratic; for position actuators we
                                       use u - q (how hard the servo pushes)
   joint velocity           w = 0.001  quadratic
 
-Experiments, as in slide 20 (the same task each time):
+Experiments, as in slide 38 (the same task each time):
   baseline, raise the effort weight, lower the task weight, shorten the
   horizon, fewer samples, and a push on the hand.
 
-The script prints the table, saves an MP4 and a plot to outputs/ and then
-opens two windows:
+The script prints the table, saves the slide-38 video (the push, with the
+imagined tcp paths drawn) and a plot to outputs/ and then opens two windows:
   1. MuJoCo viewer: the planner running live on the Panda. Every control
      step the N + 1 imagined tcp paths of the rollouts are drawn as faint
      lines and the cheapest one in yellow; the green sphere is the target.
@@ -136,6 +136,7 @@ class PredictiveSampling:
         best = int(np.argmin(costs))
         self.knots = cands[best]
         self.last_cost, self.last_best = costs[best], best
+        self.last_costs = costs               # all N + 1 costs (slide 30)
         self.last_sens = sens                 # imagined tcp paths (viewer)
         return self.knots[0]
 
@@ -161,7 +162,7 @@ def run(label, m_real, m_plan, record=None, push=False, **planner_kw):
                                         else 0.0)
             mujoco.mj_step(m_real, d)
             if record is not None:
-                record(d)
+                record(d, mpc)
         log["t"].append(d.time)
         log["err"].append(np.linalg.norm(d.site_xpos[ee] - TARGET))
         log["speed"].append(np.linalg.norm(d.qvel[:7]))
@@ -184,6 +185,53 @@ def metrics(log):
 SEEDS = (0, 1, 2)     # sampling is random: average over a few seeds
 
 
+def one_cycle_numbers(m_real, m_plan, plt, cycles=10):
+    """Slide 30: what one MPC cycle computes. Candidate 0 is the nominal
+    plan; the other 32 are noisy copies. Prints the costs of the first
+    cycles and saves outputs/one_cycle.png (the 33 costs of cycle 1, and
+    the hand error over the first cycles)."""
+    d = mujoco.MjData(m_real)
+    reset_home(m_real, d)
+    mpc = PredictiveSampling(m_plan, seed=0)
+    ee = m_real.site("tcp").id
+    n_sub = int(round(CTRL_DT / m_real.opt.timestep))
+    print("\n=== One MPC cycle in numbers (baseline planner, seed 0) ===")
+    print(f"{'cycle':>5} {'nominal cost':>13} {'cheapest':>9} {'which':>6}"
+          f" {'beat the nominal':>17} {'hand error after':>17}")
+    errs, first_costs = [np.linalg.norm(TARGET - d.site_xpos[ee])], None
+    for c in range(cycles):
+        d.ctrl[:7] = mpc.action(d, TARGET)
+        d.ctrl[7] = OPEN
+        for _ in range(n_sub):
+            mujoco.mj_step(m_real, d)
+        costs = mpc.last_costs
+        if first_costs is None:
+            first_costs = costs.copy()
+        errs.append(np.linalg.norm(TARGET - d.site_xpos[ee]))
+        if c < 5:
+            print(f"{c + 1:5d} {costs[0]:13.4f} {costs.min():9.4f}"
+                  f" {int(np.argmin(costs)):6d} {int(np.sum(costs[1:] < costs[0])):11d} of"
+                  f" {len(costs) - 1} {errs[-1] * 1e3:14.1f} mm")
+    print(f"hand error: {errs[0] * 1e3:.0f} mm at the start, {errs[-1] * 1e3:.0f} mm"
+          f" after {cycles} cycles ({cycles * CTRL_DT:.1f} s)")
+    fig, ax = plt.subplots(1, 2, figsize=(10.5, 3.6))
+    order = np.argsort(first_costs)
+    cols = ["tab:orange" if i == 0 else ("tab:green" if i == order[0] else "0.7")
+            for i in order]
+    ax[0].bar(range(len(first_costs)), first_costs[order], color=cols)
+    ax[0].set(xlabel="the 33 candidate plans, sorted by cost",
+              ylabel="cost J over the 0.5 s horizon",
+              title="Cycle 1: orange = nominal, green = kept")
+    ax[1].plot(np.arange(len(errs)) * CTRL_DT * 1e3, np.array(errs) * 1e3, "o-")
+    ax[1].set(xlabel="time [ms] (one cycle = 20 ms)", ylabel="hand error [mm]",
+              title="Hand-target distance over the first cycles")
+    ax[1].grid(alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(OUT / "one_cycle.png", dpi=150)
+    plt.close(fig)
+    print(f"Saved {OUT / 'one_cycle.png'}")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-window", action="store_true",
@@ -201,7 +249,10 @@ def main():
     m_real = load_model(edit=add_sensors)                 # h = 2 ms
     m_plan = load_model(edit=add_sensors, timestep=0.01)  # coarser planner
 
-    # The rows of slide 20, one change at a time.
+    # Slide 30: the first cycles of the baseline planner, in numbers.
+    one_cycle_numbers(m_real, m_plan, plt)
+
+    # The rows of slide 38, one change at a time.
     experiments = [
         ("baseline", {}),
         ("effort weight 0.01 -> 10", dict(w_effort=10.0)),
@@ -238,13 +289,24 @@ def main():
     # Push: the baseline planner, with a 150 N shove on the hand at t = 2.5 s.
     frames, fps = [], 30
     renderer = mujoco.Renderer(m_real, height=480, width=640)
-    cam = make_camera(lookat=(0.4, 0.15, 0.35), distance=1.6, azimuth=120)
+    cam = make_camera(lookat=(0.35, 0.25, 0.42), distance=1.0, azimuth=120, elevation=-22)
     opt = mujoco.MjvOption()
     opt.flags[mujoco.mjtVisFlag.mjVIS_PERTFORCE] = True
 
-    def record(d):
+    def record(d, mpc):
+        """One frame: the arm, the target (green) and the planner's imagined
+        tcp paths, the best one in yellow, as in the viewer."""
         if len(frames) < d.time * fps:
             renderer.update_scene(d, camera=cam, scene_option=opt)
+            scn = renderer.scene
+            viz.add_sphere(scn, TARGET, 0.02, (0.2, 1.0, 0.3, 0.9))
+            sens = getattr(mpc, "last_sens", None)
+            if sens is not None:
+                every = max(1, mpc.nstep // 12)
+                for k in range(sens.shape[0]):
+                    if k != mpc.last_best:
+                        viz.add_polyline(scn, sens[k, ::every, 0:3], 2, (0.85, 0.9, 1.0, 0.5))
+                viz.add_polyline(scn, sens[mpc.last_best, ::every, 0:3], 5, (1.0, 0.9, 0.1, 1.0))
             frames.append(renderer.render())
 
     log = run("baseline + push (150 N, 0.2 s)", m_real, m_plan, record=record,

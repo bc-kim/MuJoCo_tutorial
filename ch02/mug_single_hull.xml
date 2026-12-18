@@ -1,4 +1,4 @@
-<!-- Lecture 2, slides 17-18 and 23 (Model A): the mug with a single convex hull.
+<!-- Lecture 2, slides 28-29 (Model A of slide 36): the mug with a single convex hull.
      Needs outputs/mug.obj: run  python mug.py  (or any of scripts 10-12) first.
      Open it in the viewer with:  python -m mujoco.viewer --mjcf=mug_single_hull.xml
      In the viewer: Rendering > Convex Hull shows the hull MuJoCo collides with,

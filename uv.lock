@@ -3,10 +3,10 @@ revision = 5
 requires-python = ">=3.11, <3.14"
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
-    "(python_full_version < '3.12' and sys_platform == 'linux') or (python_full_version < '3.12' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version < '3.12' and sys_platform == 'linux') or (python_full_version < '3.12' and sys_platform == 'win32')",
     "python_full_version < '3.12' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 
@@ -182,8 +182,8 @@ version = "19.1.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/63/8f/2fde0455ca6da60fbb9a6f0e0d6b90f969ebd017207ffe83f4b5991513aa/av-19.1.0.tar.gz", hash = "sha256:ad3b5d28670c1fe1ea8d4754f723ed9a05748fc882ff1af41455c9c76e6262b8", size = 4253410, upload-time = "2026-12-12T07:07:55.14Z" }
@@ -494,8 +494,8 @@ version = "1.4.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -712,8 +712,8 @@ version = "3.0.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -905,8 +905,8 @@ version = "0.12.12"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -1141,8 +1141,8 @@ version = "1.5.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -1592,8 +1592,8 @@ version = "0.12.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -1645,8 +1645,8 @@ version = "0.12.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -1894,6 +1894,39 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/7f/f9/441c5c2ba9204395bd2d609f820c241507921624b4b93eca23a435704c23/lxml-6.2.1-pp311-pypy311_pp73-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:594d39acd7c97dbe2b5d77a0aa7f2ce081a94401c2e2d856dca967ce881d4a4c", size = 4304572, upload-time = "2026-11-29T18:02:35.323Z" },
     { url = "https://files.pythonhosted.org/packages/6e/c8/27bbc275ee2e131e7907a99c997d273d7104f2c932d9639d1ce5c599f51a/lxml-6.2.1-pp311-pypy311_pp73-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:34ba0b0e2e5bbcf0cc8f427eec0c37e6c9d6188cca957d412c13d9559f1e18fe", size = 4448315, upload-time = "2026-11-29T18:02:37.378Z" },
     { url = "https://files.pythonhosted.org/packages/7d/3d/28b6b199b44f3511f296632fe5f5d3879cd85b988fa9f694b56b88274fb8/lxml-6.2.1-pp311-pypy311_pp73-win_amd64.whl", hash = "sha256:f946b44fa8ba45f9c287287e41916c4681d92ce05435782740e853f80f3bc739", size = 3542826, upload-time = "2026-11-29T18:02:39.298Z" },
+]
+
+[[package]]
+name = "manifold3d"
+version = "4.0.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0c/be/f2f46848bc490adc1823d843152bcc5a4f0fda78a329f68163cb9df89e53/manifold3d-4.0.0.tar.gz", hash = "sha256:376129bc33ab3dcbde27ab01b123981765014c1a6681f5a1f5975b308a168ecc", size = 413008, upload-time = "2026-12-09T05:31:47.824Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f7/14/f3e80da5cbcc7f8e973a1ca2b8675b8dc561c428f1f577e374ec94655639/manifold3d-4.0.0-cp311-cp311-macosx_10_14_universal2.whl", hash = "sha256:50c706253e44d71f5d6e456cf86b1066b8f7fbc49960481277b7ac80b203f15e", size = 2115069, upload-time = "2026-12-09T05:30:23.394Z" },
+    { url = "https://files.pythonhosted.org/packages/8b/4a/39595b14b2d7d4a99a79bae14d6765961fdc37648c34b57cf0fce8f56c75/manifold3d-4.0.0-cp311-cp311-macosx_10_14_x86_64.whl", hash = "sha256:d975cb056cd16917343a39c91d78746285c04c5260b9c90eae6782a3e328589e", size = 1151627, upload-time = "2026-12-09T05:30:24.909Z" },
+    { url = "https://files.pythonhosted.org/packages/a1/28/7349463dc88c21ed71448d980a2d02f4e594221ed95f1d138a4ab3e8349e/manifold3d-4.0.0-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:90105b7fdc38c7e539488da17da7ead0e574d182e22f9ebb4e729ea088f6b81d", size = 1011367, upload-time = "2026-12-09T05:30:26.353Z" },
+    { url = "https://files.pythonhosted.org/packages/59/86/4293e25bd32b82046178f70df6bd71cfabe8aea8045611620cfd26059e7d/manifold3d-4.0.0-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:74d76222b09a830e8338bdc295755a46b6a780cd4220669cf4423f8ae53c7148", size = 1455680, upload-time = "2026-12-09T05:30:28.304Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/8c/87ca5b1b63108ee4fc052ae0890babdbcbac1120e8f88c5e9b367c237cd9/manifold3d-4.0.0-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:33ac32976c20fb5df796f10fa7f1b36fd8061cc72e198ad9081edb7e3df1cd34", size = 1573054, upload-time = "2026-12-09T05:30:29.589Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/1c/0628dd35b5c777eecf0ac0c4e7df6d5ac9a6eb9fe7f803302fd52f204330/manifold3d-4.0.0-cp311-cp311-win_amd64.whl", hash = "sha256:7297cd09e8f6db5b8c3dde750034de03d45e5eb3ab253a9bee004a50145c88c7", size = 1168128, upload-time = "2026-12-09T05:30:30.946Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/34/5bc3cacea785b7baaf9e346d4e8fdcfee6cd578ffdfebc848033b08db59d/manifold3d-4.0.0-cp311-cp311-win_arm64.whl", hash = "sha256:9c1abc104721a9120851dd1f6fffcc3c086e3220dc65add7ed645aaadc99c6b6", size = 1282987, upload-time = "2026-12-09T05:30:32.493Z" },
+    { url = "https://files.pythonhosted.org/packages/45/64/7f40024dbf8c3c32f6931669c9338f9cff3a24c6f53c836d0560e5cef50b/manifold3d-4.0.0-cp312-cp312-macosx_10_14_universal2.whl", hash = "sha256:77ebc2209b6ac01fea81dfbf3b88aa062054e1250b60e7be069af41adaaf8595", size = 2114631, upload-time = "2026-12-09T05:30:34.113Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/6c/78595eb93349be55bedd079e7c2a9dd6b98f29274f7d5eb45696ebf28936/manifold3d-4.0.0-cp312-cp312-macosx_10_14_x86_64.whl", hash = "sha256:e6f0a5685bd60a38bbf938b65bd0f94f4bea961fabc165529bfe810699063f71", size = 1151491, upload-time = "2026-12-09T05:30:35.693Z" },
+    { url = "https://files.pythonhosted.org/packages/4a/fe/8755168904f975271a698d6026463d3c2f635a4c1c03762cf4e2218aa24c/manifold3d-4.0.0-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:66286df80aab821f62f892c9131529233a540f5532fded78596933cd75cc2918", size = 1010616, upload-time = "2026-12-09T05:30:36.991Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/b1/d019ab9f4b8feee8208d45e2ca4f224ef3b442afdad4c4d996fd8da9d52b/manifold3d-4.0.0-cp312-cp312-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:39c9e622ec774a602b51ee1d1ea5fe97a77b76e8b02b85f48c6ce357488be0fc", size = 1455209, upload-time = "2026-12-09T05:30:38.381Z" },
+    { url = "https://files.pythonhosted.org/packages/82/a1/e995ea8f1bcee36a411e7a6562a7a510b78d2e64bd265f8378f3fdf5ee67/manifold3d-4.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:a254da59383757433c932aada68a3b016495678eeb86d428f287189fefbc6db4", size = 1573641, upload-time = "2026-12-09T05:30:40.312Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/2a/ce67fe14e24fb623bd4c6bdd8ba2c29acbdef1376d3b7100926c2270bc0a/manifold3d-4.0.0-cp312-cp312-win_amd64.whl", hash = "sha256:f9755f3a131390d5290fb45527c9b2d697b8ff8873a74ee2dc43b482c7db6f74", size = 1167059, upload-time = "2026-12-09T05:30:42.07Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/c3/58d8fc2624f9dff42d1957906a715274a7116e9ab92ace180586a52a197e/manifold3d-4.0.0-cp312-cp312-win_arm64.whl", hash = "sha256:168795f4a2d38a524dd5b94c4aa9b33a888dd3be0a8eb2ea76f6b13eac8ee010", size = 1282284, upload-time = "2026-12-09T05:30:43.458Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/71/f58e7fbc41a925e25d10f9a6d58d9aafc13083ffd498b6aacb6593d330e2/manifold3d-4.0.0-cp313-cp313-macosx_10_14_universal2.whl", hash = "sha256:57918055c1fac96294e6800c562de772398e0ba6eec551ff3c36eec0838f1033", size = 2114469, upload-time = "2026-12-09T05:30:44.914Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/62/36a3e500d8f7c1e004b0914292fc0ffc86083b3a79004423f4e0e3767d16/manifold3d-4.0.0-cp313-cp313-macosx_10_14_x86_64.whl", hash = "sha256:6ebd5adb156937aa46f619f77aad2b4c6879f5e946b36c2de05c6a040b5e2fe1", size = 1151430, upload-time = "2026-12-09T05:30:46.337Z" },
+    { url = "https://files.pythonhosted.org/packages/8e/da/a7794f193498f04661fa191dfbd765b98065c91826e785d6db778a6d5c24/manifold3d-4.0.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:3d760809550b6c9e442abd983826ad5eeb17b13e178f76c3de7891e1e9d96ddc", size = 1010599, upload-time = "2026-12-09T05:30:47.811Z" },
+    { url = "https://files.pythonhosted.org/packages/04/9d/2f1b16b6591a3e4b80e4b5eb2189654a98f2b55c944ebda515c2987543a7/manifold3d-4.0.0-cp313-cp313-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:4ff5ab24843bb16fcb575c543f44ebef9df338a569961c094de5f0d847fb37b4", size = 1455158, upload-time = "2026-12-09T05:30:49.806Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/b9/5d1c20e5324118ec1ce13a4b9df296dcb482a7143942f995c4d1b2a82273/manifold3d-4.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:c1e75f6692936a4a96a6f875c2d5ed230ea1327cfa9700249ccec944dc0a7a74", size = 1573331, upload-time = "2026-12-09T05:30:51.333Z" },
+    { url = "https://files.pythonhosted.org/packages/53/45/40aa35698e47ebef0711200922ec58fbe54e578e70fa2f50fbd42d890e74/manifold3d-4.0.0-cp313-cp313-win_amd64.whl", hash = "sha256:44908eea96f3e1ee6e59892c2f5e8e530ea59c7e05f6f590376cb68199f9efd7", size = 1167166, upload-time = "2026-12-09T05:30:52.824Z" },
+    { url = "https://files.pythonhosted.org/packages/5f/77/0b5254df141b73a78fd326fc8da46d010b180a2930630f0bb30b34651561/manifold3d-4.0.0-cp313-cp313-win_arm64.whl", hash = "sha256:cf75acd94a0771a8e7666f8a5ea2a922e8b9087d4e72d37c4caf4c3e18b2b925", size = 1282350, upload-time = "2026-12-09T05:30:54.388Z" },
 ]
 
 [[package]]
@@ -2410,8 +2443,8 @@ version = "3.7"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/dc/76/3af777226b63a5e64a6b36b1ec5855c14e2b94a37096d4760e595fc43511/networkx-3.7.tar.gz", hash = "sha256:fd77a511bd90f39f3d016351345b52cf5319b813bdca01de3f755d3cca62e96a", size = 1866482, upload-time = "2026-09-21T16:45:16.974Z" }
@@ -2514,8 +2547,8 @@ version = "2.5.5"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/4e/3a/8770c288c47f0b5c2a786d3c20e79f66fd245f2d42cd232d7cd5e00e83e5/numpy-2.5.5.tar.gz", hash = "sha256:5cddc243c75114ba845f01b1f87aca1572dbf7b6c2d88636ed3e1d2bccd7f1bf", size = 20873892, upload-time = "2026-11-15T21:32:28.607Z" }
@@ -2951,8 +2984,8 @@ version = "13.0.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/ce/a4/9cc30690a394a8305e8be4c9036aa16d0dfddadd09079860b582f562496d/pillow-13.0.0.tar.gz", hash = "sha256:cdcd1ba258178f7356d74170c9a81ba4eab6a5d55748bc402a5a2a6fe6be3510", size = 47058631, upload-time = "2026-10-16T22:18:09.718Z" }
@@ -3389,8 +3422,8 @@ version = "1.16.5"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -3572,8 +3605,8 @@ version = "1.5.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -3657,6 +3690,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "coacd" },
     { name = "imageio-ffmpeg" },
+    { name = "manifold3d" },
     { name = "matplotlib" },
     { name = "mediapy" },
     { name = "mujoco" },
@@ -3698,6 +3732,7 @@ requires-dist = [
     { name = "gymnasium", extras = ["mujoco"], marker = "extra == 'rl'", specifier = ">=1.4.0" },
     { name = "imageio-ffmpeg", specifier = ">=0.8.2" },
     { name = "jax", marker = "extra == 'gpu'", specifier = ">=0.6.2" },
+    { name = "manifold3d", specifier = ">=3.0" },
     { name = "matplotlib", specifier = ">=3.10.9" },
     { name = "mediapy", specifier = ">=1.2.7" },
     { name = "mujoco", specifier = ">=4.1.0" },
@@ -3850,8 +3885,8 @@ version = "1.18.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -4109,8 +4144,8 @@ version = "0.8.4"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [
@@ -4152,8 +4187,8 @@ version = "2026.12.12"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "(python_full_version >= '3.13' and sys_platform == 'linux') or (python_full_version >= '3.13' and sys_platform == 'win32')",
-    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version >= '3.13' and sys_platform != 'linux' and sys_platform != 'win32'",
+    "(python_full_version == '3.12.*' and sys_platform == 'linux') or (python_full_version == '3.12.*' and sys_platform == 'win32')",
     "python_full_version == '3.12.*' and sys_platform != 'linux' and sys_platform != 'win32'",
 ]
 dependencies = [

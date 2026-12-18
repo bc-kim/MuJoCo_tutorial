@@ -1,13 +1,13 @@
-"""Lecture 3, slides 7-8: the mjData fields you will read most, and contacts.
+"""Lecture 3, slides 16-17: the mjData fields you will read most, and contacts.
 
-Part 1 (slide 7)  sizes of the common fields, named access, and why you copy.
-Part 2 (slide 8)  the contact loop from the slide: who touches whom, the signed
+Part 1 (slide 16)  sizes of the common fields, named access, and why you copy.
+Part 2 (slide 17)  the contact loop from the slide: who touches whom, the signed
                   distance, and the contact force in the contact frame.
-Part 3 (slide 8 notes) the same loop on a model that starts in collision:
+Part 3 (slide 17 notes) the same loop on a model that starts in collision:
                   a large negative dist at time zero means "it will fly off".
 
 After the terminal output, a viewer shows the same contacts: contact points
-and force arrows are drawn, a panel runs the slide-8 loop live, and two more
+and force arrows are drawn, a panel runs the slide-17 loop live, and two more
 boxes start 3 cm inside the floor (default solref, and solref 0.004), so you
 see one pushed out gently and one thrown into the air.
 
@@ -35,10 +35,10 @@ m = mujoco.MjModel.from_xml_path(str(HERE / "arm.xml"))
 d = mujoco.MjData(m)
 
 # --------------------------------------------------------------------------
-# 1. Slide 7: field sizes
+# 1. Slide 16: field sizes
 # --------------------------------------------------------------------------
 mujoco.mj_forward(m, d)
-print("=== Slide 7: the fields you will read most ===")
+print("=== Slide 16: the fields you will read most ===")
 rows = [
     ("qpos", d.qpos, "nq", m.nq), ("qvel", d.qvel, "nv", m.nv),
     ("ctrl", d.ctrl, "nu", m.nu), ("qacc", d.qacc, "nv", m.nv),
@@ -69,9 +69,9 @@ print("  without .copy(): j1 =", [f"{q[0]:.6f}" for q in log_wrong])
 print("  with    .copy(): j1 =", [f"{q[0]:.6f}" for q in log_right])
 
 # --------------------------------------------------------------------------
-# 2. Slide 8: reading contacts and contact forces (the slide code)
+# 2. Slide 17: reading contacts and contact forces (the slide code)
 # --------------------------------------------------------------------------
-print("\n=== Slide 8: contacts right after loading (box rests on the floor) ===")
+print("\n=== Slide 17: contacts right after loading (box rests on the floor) ===")
 mujoco.mj_resetData(m, d)
 
 mujoco.mj_forward(m, d)
@@ -105,9 +105,9 @@ print(f"\nAfter 1 s: {nbox} box contacts, total contact force on the box (world)
 print(f"Box weight m*g = {m.body('box').mass[0] * 9.81:.3f} N.  Friction parts f[1:3] are ~0 at rest.")
 
 # --------------------------------------------------------------------------
-# 3. Slide 8 notes: a model that starts in collision
+# 3. Slide 17 notes: a model that starts in collision
 # --------------------------------------------------------------------------
-print("\n=== Slide 8 notes: the same loop on a bad initial pose ===")
+print("\n=== Slide 17 notes: the same loop on a bad initial pose ===")
 mujoco.mj_resetData(m, d)
 d.joint("box_free").qpos[2] = 0.02     # box centre 2 cm high: 3 cm into the floor
 mujoco.mj_forward(m, d)
@@ -222,7 +222,7 @@ def show_viewer(speed):
         vt.add_label(scn, d.body("box").xpos + [0, 0, 0.1], "resting box")
 
     def loop_panel():
-        """Slide 8: for i in range(d.ncon): ... (the primary world)."""
+        """Slide 17: for i in range(d.ncon): ... (the primary world)."""
         f = np.zeros(6)
         left, right = [f"d.ncon = {d.ncon}"], ["dist      normal f[0]"]
         for i in range(min(d.ncon, 8)):

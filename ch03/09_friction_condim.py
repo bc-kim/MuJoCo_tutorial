@@ -1,4 +1,4 @@
-"""Lecture 3, slide 17: friction, condim and the friction triple.
+"""Lecture 3, slide 39: friction, condim and the friction triple.
 
   condim 1  normal force only          a box slides down a gentle slope
   condim 3  + sliding friction         the box stays put; but a spinning ball
@@ -16,6 +16,8 @@ After the terminal output, a viewer runs the three condim experiments side
 by side: boxes on the slope (condim 1 slides, condim 3 holds), balls spinning
 in place (condim 4 stops them), and balls rolling (condim 6 with a larger
 rolling coefficient stops them). Plots show spin and rolling speed live.
+
+It also writes outputs/condim.mp4, the video on slide 39 (no window needed).
 
 Run:   python 09_friction_condim.py
        python 09_friction_condim.py --no-window   (terminal output only)
@@ -77,7 +79,7 @@ for condim, cone in [(1, "pyramidal"), (3, "pyramidal"), (3, "elliptic")]:
     print(f"condim {condim} ({cone:9}): slid {np.linalg.norm(d.qpos[:2]) * 1000:7.1f} mm"
           f", speed at 1 s {np.linalg.norm(d.qvel[:3]) * 1000:6.2f} mm/s")
 print("With friction the box holds, but soft friction still lets it creep"
-      " slowly: see slide 18 and 10_friction_cones.py.")
+      " slowly: see slide 40 and 10_friction_cones.py.")
 
 # --------------------------------------------------------------------------
 # 2. condim 3 vs 4: a ball spinning about the vertical axis
@@ -266,6 +268,66 @@ def show_viewer(speed):
                   contacts=True, speed=speed, single_help="+2 ms (when paused)",
                   status=lambda: "finished: Backspace to replay"
                   if clock["t"] >= T_END else None)
+
+
+def condim_video(seconds: float = 3.0):
+    """The video on slide 39: the slope (condim 1 slides, condim 3 holds) and
+    the spinning ball (condim 3 keeps spinning, condim 4 stops it), as in the
+    viewer, each in its own tile. Saved to outputs/condim.mp4."""
+    from pathlib import Path
+    import viewer_tools as vt
+
+    a = np.radians(TILT)
+    setups = [("slope 20°, condim 1", dict(condim=1, tilt=TILT), "slide"),
+              ("slope 20°, condim 3", dict(condim=3, tilt=TILT), "slide"),
+              ("spin 20 rad/s, condim 3", dict(condim=3, otype="sphere", size="0.05", z0=0.05), "spin"),
+              ("spin 20 rad/s, condim 4", dict(condim=4, otype="sphere", size="0.05", z0=0.05), "spin")]
+    lanes = []
+    for title, kw, kind in setups:
+        args_ = dict(otype="box", size="0.05 0.05 0.05", z0=0.05, tilt=0, friction="1 0.005 0.0001",
+                     cone="pyramidal", fricmix="max", prio=0)
+        args_.update(kw)
+        spec = mujoco.MjSpec.from_string(SCENE.format(**args_))
+        vt.studio(spec)
+        spec.geom("ground").rgba = [0.85, 0.85, 0.85, 1]
+        spec.geom("obj").rgba = [0.85, 0.35, 0.25, 1]
+        m = spec.compile()
+        d = mujoco.MjData(m)
+        if kind == "slide":
+            d.qpos[:3] = [0.05 * np.sin(a), 0, 0.05 * np.cos(a)]
+            d.qpos[3:7] = [np.cos(a / 2), 0, np.sin(a / 2), 0]
+        else:
+            d.qvel[5] = 20.0
+        mujoco.mj_forward(m, d)
+        start = d.qpos[:3].copy()
+        t_end = 1.0 if kind == "slide" else seconds    # the slope runs 1 s, as above
+
+        def advance(t, m=m, d=d, t_end=t_end):
+            while d.time < min(t, t_end) - 1e-9:
+                mujoco.mj_step(m, d)
+
+        cam = mujoco.MjvCamera()
+        if kind == "slide":
+            cam.lookat[:] = [0.5, 0, -0.15]
+            cam.distance, cam.azimuth, cam.elevation = 1.6, 90, -16
+            value = (lambda d=d, s0=start: f"slid {np.linalg.norm(d.qpos[:3] - s0) * 1e3:7.1f} mm")
+        else:
+            cam.lookat[:] = [0, 0, 0.05]
+            cam.distance, cam.azimuth, cam.elevation = 0.45, 90, -40
+            value = (lambda d=d: f"spin {d.qvel[5]:5.2f} rad/s")
+
+        def decorate(scn, d=d, kind=kind):              # three dots: see the ball turn
+            if kind == "spin":
+                p, R = d.xpos[1], d.xmat[1].reshape(3, 3)
+                for axis in ([0.05, 0, 0], [0, 0.05, 0], [0, 0, 0.05]):
+                    vt.add_geom(scn, mujoco.mjtGeom.mjGEOM_SPHERE, [0.012, 0, 0], p + R @ axis, (1, 1, 1, 1))
+
+        lanes.append(dict(title=title, m=m, d=d, advance=advance, cam=cam, value=value, decorate=decorate))
+    vt.lanes_video(Path(__file__).parent / "outputs" / "condim.mp4", lanes, seconds,
+                   footer="real time", grid=True)
+
+
+condim_video()
 
 
 if not args.no_window:

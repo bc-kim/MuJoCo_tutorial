@@ -1,4 +1,4 @@
-"""Lecture 3, slide 23 (with the slide-20 table): a debugging checklist, as code.
+"""Lecture 3, slide 46 (with the slide-43 table): a debugging checklist, as code.
 
   1. Call mj_forward on the initial state and list every contact with
      negative dist.                         -> a stack built with an overlap
@@ -93,7 +93,7 @@ print("Small negative dist (a fraction of a mm) is normal: soft contacts rest"
 # 2. Warning counters
 # --------------------------------------------------------------------------
 print("\n=== 2. d.warning ===")
-print("a) The slide-11 spring (10 g, k = 1e4 N/m) at h = 2.1 ms > 2/omega:")
+print("a) The slide-27 spring (10 g, k = 1e4 N/m) at h = 2.1 ms > 2/omega:")
 SPRING = """<mujoco><option timestep="0.0021" gravity="0 0 0"/><worldbody><body>
   <joint type="slide" axis="1 0 0" stiffness="1e4"/>
   <geom type="sphere" size="0.01" mass="0.01"/></body></worldbody></mujoco>"""

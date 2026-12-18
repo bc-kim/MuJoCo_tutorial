@@ -1,4 +1,4 @@
-"""Lecture 6, slides 19 and 22: experience per second, and CPU vs GPU for PPO.
+"""Lecture 6, slides 29 and 32: experience per second, and CPU vs GPU for PPO.
 
 Measures, for the ReachEnv:
   1. Raw environment speed: one env in this process, then 16 envs stepped one
@@ -20,6 +20,7 @@ Run:   python 10_throughput.py
 """
 
 import argparse
+import os
 import time
 from pathlib import Path
 
@@ -110,7 +111,14 @@ def main():
         ant[f"{N_ENVS} envs,\n{cls.__name__}"] = sps
         print(f"Ant-v5, {N_ENVS} envs, {cls.__name__:13}: {sps:9,.0f} steps/s")
         venv.close()
-    print("Parallel processes pay off when each step is expensive (slide 22).")
+    gain = ant[f"{N_ENVS} envs,\nSubprocVecEnv"] / ant[f"{N_ENVS} envs,\nDummyVecEnv"]
+    if gain > 1.2:
+        print(f"Separate processes are {gain:.1f}x faster here: parallel processes pay off")
+        print("when each step is expensive (slide 32).")
+    else:
+        print(f"Separate processes are {gain:.1f}x as fast here: with only {os.cpu_count()} CPU")
+        print("cores the processes compete for the same cores. With more cores they pay off")
+        print("when each step is expensive (slide 32).")
 
     # ----------------------------------------------------------------------
     # 2. Whole PPO training speed: CPU vs GPU policy
@@ -122,8 +130,11 @@ def main():
     for dev in devices:
         ppo[f"policy on\n{dev}"] = sps = ppo_steps_per_second(dev, n_iter)
         print(f"policy on {dev:4}: {sps:7,.0f} steps/s")
-    print("That is why the training scripts use device='cpu'. The GPU pays off when")
-    print("the simulation itself runs on it as well, with thousands of envs (Lecture 7).")
+    if len(ppo) > 1:
+        print("That is why the training scripts use device='cpu'. The GPU pays off when")
+        print("the simulation itself runs on it as well, with thousands of envs (Lecture 7).")
+    else:
+        print("No GPU on this machine, so only the CPU was measured.")
 
     plot_throughput(reach, ant, ppo, show=not args.no_window)
 
@@ -133,11 +144,15 @@ def plot_throughput(reach, ant, ppo, show):
 
     fig, axes = plt.subplots(1, 3, figsize=(13, 4.2),
                              gridspec_kw={"width_ratios": [3, 2, 2]})
-    panels = [(reach, "ReachEnv: environment steps only",
-               "cheap step: processes do not pay off"),
-              (ant, "Ant-v5: environment steps only", "costly step: processes pay off"),
+    def note(data, what):                        # describe what was measured
+        v = list(data.values())
+        return f"{what}: processes {'pay off' if v[-1] > 1.2 * v[-2] else 'do not pay off'}"
+    gpu = len(ppo) > 1
+    panels = [(reach, "ReachEnv: environment steps only", note(reach, "cheap step")),
+              (ant, "Ant-v5: environment steps only", note(ant, f"{os.cpu_count()} CPU cores")),
               (ppo, f"PPO training, {N_ENVS} SubprocVecEnv envs",
-               "small MLP: the CPU wins")]
+               "small MLP" + (": the CPU wins" if gpu and ppo["policy on\ncpu"] >
+                              ppo["policy on\ncuda"] else ", no GPU here" if not gpu else ""))]
     for ax, (data, title, note) in zip(axes, panels):
         bars = ax.bar(list(data), list(data.values()),
                       color=["tab:gray", "tab:blue", "tab:orange"][-len(data):])

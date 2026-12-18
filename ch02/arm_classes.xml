@@ -1,4 +1,4 @@
-<!-- Lecture 2, slide 9: default classes in practice.
+<!-- Lecture 2, slide 16: default classes in practice.
      Open it in the viewer with:  python -m mujoco.viewer --mjcf=arm_classes.xml
      Then press 2 and 3 (or use the Group enable panel, left) to toggle the
      visual (group 2) and collision (group 3) geoms. Group 3 starts hidden.
@@ -7,7 +7,7 @@
      and moves: the mesh asset "link1" (an octagonal prism given by its
      vertices, standing in for a CAD mesh), a second link, a light and a floor.
      All angles below are in radians.
-     One fix to the slide: type="mesh" in the visual class (see below). -->
+     Note type="mesh" in the visual class (see below, and the pitfall card on slide 16). -->
 <mujoco model="arm_classes">
   <compiler angle="radian" autolimits="true"/>
 
@@ -15,7 +15,7 @@
     <default class="arm">
       <joint damping="1" armature="0.1"/>
       <default class="visual">
-        <!-- type="mesh" is missing on slide 9. Without it a geom that names a
+        <!-- type="mesh" is needed here. Without it a geom that names a
              mesh stays a sphere (the default type) fitted to the mesh.
              Menagerie's visual classes include type="mesh". -->
         <geom type="mesh" contype="0" conaffinity="0" group="2"/>

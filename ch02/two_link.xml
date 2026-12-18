@@ -1,4 +1,4 @@
-<!-- Lecture 2, slide 8: a two-link arm in MJCF.
+<!-- Lecture 2, slides 10 and 15: a two-link arm in MJCF (slide 10 draws it as a tree).
      Open it in the viewer with:  python -m mujoco.viewer --mjcf=two_link.xml
 
      The slide code is kept as is (the <worldbody> part is identical). Added

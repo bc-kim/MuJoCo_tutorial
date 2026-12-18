@@ -1,4 +1,4 @@
-"""Lecture 2, slide 23: demo, one mug, two collision models.
+"""Lecture 2, slide 36: demo, one mug, two collision models.
 
   Model A  single convex hull      (mug_spec(None))
   Model B  CoACD decomposition     (mug_spec(0.05), 35 pieces)
@@ -8,7 +8,7 @@ The mug stands free on the floor and the same two things happen to both:
   0.5 s  a rod (a mocap "hook", r = 5 mm) moves sideways through the handle
   1.5 s  the rod lifts by 12 cm in 2 s, then holds
          (lifted in 1 s instead, the swinging mug slips off the rod)
-What to watch (slide 23): where the ball ends up, whether the mug is lifted
+What to watch (slide 36): where the ball ends up, whether the mug is lifted
 by its handle, the number of contacts and collision geoms, and the
 simulation time per step. Then the threshold is varied (speaker notes).
 
@@ -121,7 +121,7 @@ def print_row(name, r):
 def headless_report(threshold):
     header = (f"{'model':22s} {'geoms':>5s} {'ball [mm]':>9s} {'lift [mm]':>8s}"
               f" {'contacts':>8s} {'max':>5s} {'us/step':>8s}")
-    print("=== Slide 23: Model A vs Model B ===")
+    print("=== Slide 36: Model A vs Model B ===")
     print("geoms: collision geoms on the mug; ball: ball height above the mug "
           "base at t = 0.5 s;")
     print("lift: rise of the mug's centre of mass at the end; contacts: mean per step; "
@@ -177,6 +177,59 @@ def snapshots(threshold):
     zb = d.subtree_com[m.body("B_mug").id][2]
     print(f"\nSide-by-side scene, {T_END} s without a window: centre of "
           f"mass of mug A at {za * 1e3:.0f} mm, mug B at {zb * 1e3:.0f} mm")
+
+
+def demo_video(threshold, fps=30):
+    """The video on the slide: Model A (left) and Model B (right) in one scene,
+    the same ball and rod for both, in real time, B's collision pieces shown."""
+    from PIL import Image, ImageDraw, ImageFont
+    import matplotlib
+
+    spec = build(None, x0=-0.15, prefix="A_")
+    build(threshold, x0=0.15, prefix="B_", spec=spec)
+    spec.add_texture(name="sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX,
+                     builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
+                     rgb1=[1, 1, 1], rgb2=[0.82, 0.86, 0.9], width=256, height=1536)
+    spec.visual.global_.offwidth, spec.visual.global_.offheight = 1280, 720
+    m = spec.compile()
+    d = mujoco.MjData(m)
+    mujoco.mj_forward(m, d)
+    props = [("A_", -0.15), ("B_", 0.15)]
+    parts, _ = mug.decompose(threshold, verbose=False)
+    k = len(parts)
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = [0, 0, 0.11]
+    cam.distance, cam.azimuth, cam.elevation = 0.56, 100, -28
+    opt = mujoco.MjvOption()
+    opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTPOINT] = True
+    opt.geomgroup[3] = 1                     # B's collision pieces, coloured
+    fonts = Path(matplotlib.get_data_path()) / "fonts/ttf"
+    font = ImageFont.truetype(str(fonts / "DejaVuSans-Bold.ttf"), 30)
+    small = ImageFont.truetype(str(fonts / "DejaVuSans.ttf"), 22)
+    frames = []
+    with mujoco.Renderer(m, 720, 1280) as r:
+        for i in range(int(round(T_END * fps)) + 1):
+            while d.time < i / fps - 1e-9:
+                drive(m, d, props)
+                mujoco.mj_step(m, d)
+            r.update_scene(d, cam, scene_option=opt)
+            img = Image.fromarray(r.render())
+            draw = ImageDraw.Draw(img)
+            draw.text((330, 36), "A  single convex hull", font=font, fill=(150, 60, 40), anchor="mt")
+            draw.text((950, 36), f"B  CoACD, {k} pieces", font=font, fill=(40, 80, 60), anchor="mt")
+            now = ("ball dropped" if d.time < 0.5 else "rod moves through the handle" if d.time < 1.5
+                   else "rod lifts 12 cm")
+            draw.text((24, 700), f"t = {d.time:.2f} s   {now}", font=small, fill=(60, 60, 60), anchor="lb")
+            draw.text((1256, 700), "dots: contact points", font=small, fill=(60, 60, 60), anchor="rb")
+            frames.append(np.asarray(img))
+    frames += [frames[-1]] * fps
+    mp4 = OUT / "mug_demo.mp4"
+    import shutil
+    if shutil.which("ffmpeg") is None:  # no ffmpeg on PATH: use the copy from pip (imageio-ffmpeg)
+        import imageio_ffmpeg
+        mediapy.set_ffmpeg(imageio_ffmpeg.get_ffmpeg_exe())
+    mediapy.write_video(mp4, frames, fps=fps)
+    print(f"Saved {mp4} (A left, B right, real time)")
 
 
 # ==========================================================================
@@ -309,6 +362,7 @@ if __name__ == "__main__":
     mug.decompose(args.threshold)          # computes it once if not cached
     table = headless_report(args.threshold)
     snapshots(args.threshold)
+    demo_video(args.threshold)
     if not args.no_window:
         print("\nOpening the viewer: A on the left, B on the right.")
         show_viewer(args.threshold, table, args.speed)

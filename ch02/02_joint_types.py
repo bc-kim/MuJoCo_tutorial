@@ -1,4 +1,4 @@
-"""Lecture 2, slides 5-6: bodies, joints, geoms and sites; joint types and nq/nv.
+"""Lecture 2, slides 11-12: joint types, nq/nv and velocities.
 
   free   nq = 7 (position + unit quaternion)   nv = 6
   ball   nq = 4 (unit quaternion)              nv = 3
@@ -18,6 +18,8 @@ A panel shows nq, nv, qpos and qvel of every joint live (note 7 vs 6 and
     true qvel (2 rad/s), mj_differentiatePos (2 rad/s), and the plain
     difference of the quaternion's z entry, which swings between -1 and 1.
 Space pauses, Right arrow steps once while paused, Backspace restarts.
+
+It also writes outputs/joint_types.mp4, the video on slide 11 (no window needed).
 
 Run:   python 02_joint_types.py
        python 02_joint_types.py --no-window   (terminal output only)
@@ -43,7 +45,7 @@ def one_joint(jtype: str) -> mujoco.MjModel:
 
 
 # --------------------------------------------------------------------------
-# 1. The table on slide 6, measured
+# 1. The table on slide 11, measured
 # --------------------------------------------------------------------------
 print("=== 1. nq and nv per joint type ===")
 print(f"{'type':6} {'nq':>3} {'nv':>3}   qpos at rest")
@@ -53,7 +55,7 @@ for jtype in ["free", "ball", "slide", "hinge"]:
     print(f"{jtype:6} {m.nq:3d} {m.nv:3d}   {d.qpos}")
 
 # --------------------------------------------------------------------------
-# 2. The two examples at the bottom of slide 6
+# 2. The two examples at the bottom of slide 11
 # --------------------------------------------------------------------------
 print("\n=== 2. Whole models ===")
 seven_hinges = "<mujoco><worldbody>" + "".join(
@@ -267,11 +269,69 @@ def show_viewer():
             viz.pace(frame_start, frame_dt)
 
 
+def joint_video(seconds: float = 6.0):
+    """The video on slide 11: the four joint types of the viewer, moving, with
+    nq and nv under each body. Saved to outputs/joint_types.mp4."""
+    from pathlib import Path
+    out = Path(__file__).parent / "outputs"
+    out.mkdir(exist_ok=True)
+    spec = mujoco.MjSpec.from_string(SHOWCASE)
+    viz.studio(spec)
+    for g in spec.geoms:                      # a larger floor for the wide video frame
+        if g.type == mujoco.mjtGeom.mjGEOM_PLANE:
+            g.size = [4, 4, 0.1]
+    ms = spec.compile()
+    ds = mujoco.MjData(ms)
+    jnt = {n: ms.joint(n) for n in NAMES}
+    ds.qvel[jnt["free"].dofadr[0] + 5] = SPIN
+    ds.qvel[jnt["ball"].dofadr[0]:jnt["ball"].dofadr[0] + 3] = BALL_W
+    ds.qvel[jnt["slide"].dofadr[0]] = 0.4
+    ds.qvel[jnt["hinge"].dofadr[0]] = 1.0
+    mujoco.mj_forward(ms, ds)
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = [0, 0, 0.36]
+    cam.distance, cam.azimuth, cam.elevation = 1.95, 90, -12
+    big, small = viz.font(30, bold=True), viz.font(21)
+    motion = {"free": "spins about z", "ball": "spins, tilted axis",
+              "slide": "slides on a spring", "hinge": "turns about z"}
+    counts = {"free": (7, 6), "ball": (4, 3), "slide": (1, 1), "hinge": (1, 1)}
+
+    def advance(t):
+        while ds.time < t - 1e-9:
+            mujoco.mj_step(ms, ds)
+
+    def decorate(scn):                 # angular velocity arrows, as in the viewer
+        for n in ("free", "ball"):
+            a = jnt[n].dofadr[0] + (3 if n == "free" else 0)
+            b = ds.body(n)
+            w = b.xmat.reshape(3, 3) @ ds.qvel[a:a + 3]
+            g = viz.add_geom(scn, mujoco.mjtGeom.mjGEOM_ARROW, [0, 0, 0], b.xpos,
+                             (0.2, 0.6, 1.0, 1))
+            if g is not None:
+                mujoco.mjv_connector(g, mujoco.mjtGeom.mjGEOM_ARROW, 0.015,
+                                     b.xpos, b.xpos + 0.2 * w)
+
+    def overlay(draw, scn):
+        for n in NAMES:
+            x = ms.body(n).pos[0]
+            u, v = viz.project(scn, [x, 0, 0.58], 1280, 720)
+            viz.text(draw, (u, v), n, big, anchor="ms", box=False)
+            u, v = viz.project(scn, [x, -0.12, 0.2], 1280, 720)
+            nq, nv = counts[n]
+            viz.text(draw, (u, v), f"nq {nq} · nv {nv}", big, fill=(46, 78, 63), anchor="mt")
+            viz.text(draw, (u, v + 42), motion[n], small, fill=(70, 70, 70), anchor="mt")
+        viz.text(draw, (24, 24), f"t = {ds.time:.2f} s   no gravity   blue arrows: angular velocity", small,
+                 fill=(70, 70, 70), box=False)
+
+    viz.record(ms, ds, advance, seconds, cam, out / "joint_types.mp4", decorate, overlay)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-window", action="store_true",
                         help="terminal output only, no window")
     args = parser.parse_args()
+    joint_video()
     if not args.no_window:
         print("\nOpening the viewer: four joint types side by side.")
         show_viewer()

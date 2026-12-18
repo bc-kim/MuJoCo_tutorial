@@ -1,4 +1,4 @@
-"""Lecture 2, slide 7: mass and inertia.
+"""Lecture 2, slide 13: mass and inertia.
 
 Without an <inertial> element MuJoCo computes mass and inertia from the
 geoms, with density rho = 1000 kg/m^3 (water) unless the geom sets another.
@@ -17,6 +17,8 @@ the one with the smallest I_zz spins fastest (omega = tau t / I_zz).
 The inertia boxes (the uniform box with the same mass and inertia) are
 drawn; a panel compares mass and I_zz with the formula, and a plot shows
 the spin rates. Space pauses, Right arrow steps, Backspace restarts.
+
+It also writes outputs/inertia_spin.mp4, the video on slide 13 (no window needed).
 
 Run:   python 03_mass_inertia.py
        python 03_mass_inertia.py --no-window   (terminal output only)
@@ -125,13 +127,14 @@ CASES = [  # name, geom attributes, explicit inertial, colour
 XS = [-0.75, -0.25, 0.25, 0.75]
 
 
-def cases_model():
+def cases_model_xml():
+    """The four boxes side by side, as MJCF text (the video adds a sky to it)."""
     bodies = "".join(
         f'<body name="b{i}" pos="{x} 0 0.3"><freejoint/>{inertial}'
         f'<geom type="box" size="{a} {b} {c}" {attrs} '
         f'rgba="{rgb[0]} {rgb[1]} {rgb[2]} 1"/></body>'
         for i, ((_, attrs, inertial, rgb), x) in enumerate(zip(CASES, XS)))
-    return mujoco.MjModel.from_xml_string(f"""
+    return f"""
 <mujoco>
   <option gravity="0 0 0"/>
   <default><geom contype="0" conaffinity="0"/></default>
@@ -141,7 +144,12 @@ def cases_model():
     <geom type="plane" size="1.2 0.5 0.1" rgba=".9 .9 .9 1"/>
     {bodies}
   </worldbody>
-</mujoco>""")
+</mujoco>"""
+
+
+def cases_model():
+    """The four boxes, compiled."""
+    return mujoco.MjModel.from_xml_string(cases_model_xml())
 
 
 def show_viewer():
@@ -227,11 +235,53 @@ def show_viewer():
             viz.pace(frame_start, frame_dt)
 
 
+def inertia_video(seconds: float = 6.0):
+    """The video on slide 13: the four boxes of the viewer get the same torque
+    for 1 s; the one with the smallest I_zz spins fastest. Saved to
+    outputs/inertia_spin.mp4."""
+    from pathlib import Path
+    out = Path(__file__).parent / "outputs"
+    out.mkdir(exist_ok=True)
+    spec = mujoco.MjSpec.from_string(cases_model_xml())
+    viz.studio(spec)
+    for g in spec.geoms:                      # a larger floor for the wide video frame
+        if g.type == mujoco.mjtGeom.mjGEOM_PLANE:
+            g.size = [4, 4, 0.1]
+    mc = spec.compile()
+    dc = mujoco.MjData(mc)
+    mujoco.mj_forward(mc, dc)
+    Izz = mc.body_inertia[1:, 2]
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = [0, 0, 0.27]
+    cam.distance, cam.azimuth, cam.elevation = 1.55, 90, -30
+    big, mid, small = viz.font(26, bold=True), viz.font(22), viz.font(21)
+
+    def advance(t):
+        while dc.time < t - 1e-9:
+            dc.xfrc_applied[1:, 5] = TAU if dc.time < PULSE else 0.0
+            mujoco.mj_step(mc, dc)
+
+    def overlay(draw, scn):
+        for i, ((name, *_), x) in enumerate(zip(CASES, XS)):
+            u, v = viz.project(scn, [x, 0.1, 0.42], 1280, 720)
+            viz.text(draw, (u, v), name, big, anchor="ms", box=False)
+            u, v = viz.project(scn, [x, -0.14, 0.3], 1280, 720)
+            viz.text(draw, (u, v), f"{mc.body_mass[i + 1]:.3f} kg", mid, anchor="mt")
+            viz.text(draw, (u, v + 34), f"I_zz {Izz[i]:.5f} kg·m²", mid, anchor="mt")
+            viz.text(draw, (u, v + 68), f"ω = {dc.qvel[6 * i + 5]:.2f} rad/s", big, fill=(46, 78, 63), anchor="mt")
+        on = "on" if dc.time < PULSE else "off"
+        viz.text(draw, (24, 24), f"t = {dc.time:.2f} s   same box, same torque: {TAU} N m about z for {PULSE:g} s "
+                 f"({on})   no gravity", small, fill=(70, 70, 70), box=False)
+
+    viz.record(mc, dc, advance, seconds, cam, out / "inertia_spin.mp4", overlay=overlay)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-window", action="store_true",
                         help="terminal output only, no window")
     args = parser.parse_args()
+    inertia_video()
     if not args.no_window:
         print("\nOpening the viewer: same torque, four mass models.")
         show_viewer()

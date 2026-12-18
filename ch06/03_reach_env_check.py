@@ -1,16 +1,16 @@
-"""Lecture 6, slides 10, 11 and 14: check a custom environment before training it.
+"""Lecture 6, slides 18, 19 and 22: check a custom environment before training it.
 
-The ReachEnv of slide 10 lives in reach_env.py. Before spending minutes of
-training on it, run the cheap checks that catch most failures (slide 14):
+The ReachEnv of slide 18 lives in reach_env.py. Before spending minutes of
+training on it, run the cheap checks that catch most failures (slide 22):
 
   1. Stable-Baselines3's check_env: does it follow the Gymnasium contract?
-  2. The observation (slide 11): 7 + 7 + 3 = 17 numbers, and their scales.
+  2. The observation (slide 19): 7 + 7 + 3 = 17 numbers, and their scales.
   3. A random-policy baseline: what reward does doing nothing useful earn,
      and how often is the 1 cm goal reached by chance? If the answer is
      "never", a reward that pays only on success would stay flat forever
-     (slide 14, first row). That is why the reward is -distance, which says
+     (slide 22, first card). That is why the reward is -distance, which says
      "warmer / colder" at every step.
-  4. make_vec_env accepts the class instead of a name (slide 19).
+  4. make_vec_env accepts the class instead of a name (slide 29).
 
 The script prints the checks to the terminal, then opens:
   1. MuJoCo viewer: the ReachEnv itself, one env.step (20 ms) per frame.
@@ -76,7 +76,7 @@ def main():
         print(f"  note: {str(w.message).splitlines()[0][:100]}")
 
     # ----------------------------------------------------------------------
-    # 2. The observation (slide 11)
+    # 2. The observation (slide 19)
     # ----------------------------------------------------------------------
     print("\n=== 2. Observation: 7 joint angles + 7 joint velocities + 3 goal ===")
     env = ReachEnv()
@@ -98,10 +98,10 @@ def main():
     print("Angles and goal are O(1). Under random actions the velocities have a")
     print("std of 4-10 rad/s: about 10x larger, which PPO tolerates here (a trained")
     print("policy moves far more calmly). If the mismatch were 100x or more, wrap")
-    print("the env in VecNormalize (slide 11: normalize to roughly unit size).")
+    print("the env in VecNormalize (slide 19: normalize to roughly unit size).")
 
     # ----------------------------------------------------------------------
-    # 3. Random-policy baseline (slide 14, row 1)
+    # 3. Random-policy baseline (slide 22, first card)
     # ----------------------------------------------------------------------
     print("\n=== 3. Random-policy baseline over 100 episodes ===")
     returns, successes, closest = [], 0, []
@@ -123,17 +123,81 @@ def main():
     print("flat. The dense -distance reward gives a signal from the first step.")
 
     # ----------------------------------------------------------------------
-    # 4. Pass the class instead of the name (slide 19)
+    # 4. Pass the class instead of the name (slide 29)
     # ----------------------------------------------------------------------
     vec = make_vec_env(ReachEnv, n_envs=8)
     print(f"\n=== 4. make_vec_env(ReachEnv, n_envs=8) -> {type(vec).__name__}, "
           f"{vec.num_envs} envs, obs {vec.observation_space.shape} ===")
     vec.close()
 
+    scene_picture()
     if not args.no_window:
         print("\nOpening the viewer: close it to see the plot.")
         show_viewer()
     plot_checks(names, obs_log, closest, show=not args.no_window)
+
+
+def inverse_kinematics(m, ee, goal):
+    """Joint angles that put the hand on the goal (kinematics only):
+    damped least-squares steps q += J^T (J J^T + l I)^-1 (goal - hand)."""
+    d_ik = mujoco.MjData(m)                        # scratch data for the IK
+    q = np.array([0, 0.3, 0, -1.0, 0, 0.5, 0.0])
+    for _ in range(200):
+        d_ik.qpos[:] = q
+        mujoco.mj_kinematics(m, d_ik)
+        mujoco.mj_comPos(m, d_ik)
+        jac = np.zeros((3, m.nv))
+        mujoco.mj_jacSite(m, d_ik, jac, None, ee)
+        err = goal - d_ik.site_xpos[ee]
+        q += 0.5 * jac.T @ np.linalg.solve(jac @ jac.T + 1e-2 * np.eye(3), err)
+        q = np.clip(q, *m.jnt_range.T)
+    return q
+
+
+# ==========================================================================
+# Picture for slide 18: the environment at a glance
+# ==========================================================================
+def scene_picture(path=OUT / "reach_env.png"):
+    """The arm on its way to a goal, with the goal marker, the 0.6 m cube the
+    goals are drawn from, and the hand-goal line whose length is the reward."""
+    from PIL import Image, ImageDraw
+
+    from viz import add_line, font, text
+
+    env = ReachEnv()
+    env.reset(seed=4)
+    m, d = env.m, env.d
+    q_goal = inverse_kinematics(m, env.ee, env.goal)
+    d.qpos[:] = 0.65 * q_goal                      # part of the way there
+    mujoco.mj_forward(m, d)
+    hand = d.site(env.ee).xpos.copy()
+
+    renderer = mujoco.Renderer(m, height=720, width=1280)
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = [0.42, 0.0, 0.38]
+    cam.distance, cam.azimuth, cam.elevation = 2.0, 145, -20
+    renderer.update_scene(d, camera=cam)
+    scn = renderer.scene
+    lo, hi = np.array([0.2, -0.3, 0.0]), np.array([0.8, 0.3, 0.6])   # goal cube
+    corners = [np.array([x, y, z]) for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
+               for z in (lo[2], hi[2])]
+    for i, a in enumerate(corners):
+        for b in corners[i + 1:]:
+            if np.sum(a != b) == 1:                # cube edges differ in one axis
+                add_line(scn, a, b, [1, 1, 1, 0.35], width=0.003)
+    add_line(scn, hand, env.goal, [1, 0.85, 0.2, 1], width=0.006)
+    img = Image.fromarray(renderer.render())
+    renderer.close()
+
+    draw = ImageDraw.Draw(img)
+    f, fb = font(26), font(30, bold=True)
+    text(draw, (24, 22), "ReachEnv: a 7-joint arm reaching a random goal", fb)
+    text(draw, (24, 72), "goal: random in a 0.6 m cube (white lines), obs[14:17]", f)
+    text(draw, (24, 112), f"reward = -distance (yellow line): {np.linalg.norm(hand - env.goal):.2f} m now", f)
+    text(draw, (24, 152), "action: 7 target angles for 7 position servos", f)
+    text(draw, (24, 192), "terminated at 1 cm, truncated after 5 s", f)
+    img.save(path)
+    print(f"Saved {path}")
 
 
 # ==========================================================================
@@ -147,7 +211,6 @@ def show_viewer():
     m, d = env.m, env.d
     rng = np.random.default_rng(0)
     mode = {"ctrl": False, "q_goal": None, "integral": None, "tries": 0, "hits": 0}
-    d_ik = mujoco.MjData(m)                        # scratch data for the IK
     fig_d = make_figure("distance hand - goal [cm]", "time [s]",
                         names=["distance", "1 cm = success"],
                         xrange=(0, 5), yrange=(0, 60), yformat="%.0f")
@@ -155,23 +218,8 @@ def show_viewer():
                         names=["angle [rad]", "velocity [rad/s]"],
                         xrange=(0, 5), yrange=(-10, 10), yformat="%.0f")
 
-    def inverse_kinematics(goal):
-        """Joint angles that put the hand on the goal (kinematics only):
-        damped least-squares steps q += J^T (J J^T + l I)^-1 (goal - hand)."""
-        q = np.array([0, 0.3, 0, -1.0, 0, 0.5, 0.0])
-        for _ in range(200):
-            d_ik.qpos[:] = q
-            mujoco.mj_kinematics(m, d_ik)
-            mujoco.mj_comPos(m, d_ik)
-            jac = np.zeros((3, m.nv))
-            mujoco.mj_jacSite(m, d_ik, jac, None, env.ee)
-            err = goal - d_ik.site_xpos[env.ee]
-            q += 0.5 * jac.T @ np.linalg.solve(jac @ jac.T + 1e-2 * np.eye(3), err)
-            q = np.clip(q, *m.jnt_range.T)
-        return q
-
     def on_reset(ep):
-        mode["q_goal"] = inverse_kinematics(env.goal)
+        mode["q_goal"] = inverse_kinematics(m, env.ee, env.goal)
         mode["integral"] = np.zeros(m.nu)
         mode["tries"] += 1
         clear_figure(fig_d, xrange=(0, 5), yrange=(0, 60))

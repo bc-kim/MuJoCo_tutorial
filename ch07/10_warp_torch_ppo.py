@@ -1,4 +1,4 @@
-"""Lecture 7 (advanced): GPU reinforcement learning on native Windows with
+"""Lecture 7, slide 38 (Demo 3): GPU reinforcement learning on native Windows with
 MuJoCo Warp (physics) + PyTorch (PPO), no JAX.
 
 JAX has no CUDA build for native Windows, so Playground/Brax PPO (07) runs

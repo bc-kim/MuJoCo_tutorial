@@ -1,4 +1,4 @@
-"""Lecture 3, slide 22 (experiment 2 in code), with slides 15-16: sinking.
+"""Lecture 3, slide 45 (experiment 2 in code), with slides 37-38: sinking.
 
 Part 1  The slide code: the Lecture 1 falling box (8 kg, half-size 0.1 m)
         with timeconst 5, 10, 20, 50 ms. How far does it sink at rest?
@@ -7,7 +7,7 @@ Part 2  Where the number comes from. For one contact at rest, with impedance d
             sink = (1 - d) * g * dmax^2 * timeconst^2 * dampratio^2 / d^2
         A box resting on 4 corner contacts sinks 4x less. The mass does not
         appear at all.
-Part 3  Slide 16 notes: the first fix, solimp dmin/dmax 0.95/0.99.
+Part 3  Slide 38 notes: the first fix, solimp dmin/dmax 0.95/0.99.
 Part 4  Margin and gap: where the contact starts acting.
 Part 5  Back to Lecture 1: the ~26 mm sink at impact (h = 2 ms) and why the box
         "stops within one step" at h = 20 ms.
@@ -82,9 +82,9 @@ def main():
     import matplotlib.pyplot as plt
 
     # ----------------------------------------------------------------------
-    # 1. Slide 22 code, as on the slide
+    # 1. Slide 45 code, as on the slide
     # ----------------------------------------------------------------------
-    print("=== 1. Slide 22: sinking against timeconst (h = 2 ms) ===")
+    print("=== 1. Slide 45: sinking against timeconst (h = 2 ms) ===")
     m = mujoco.MjModel.from_xml_path(XML)
     d = mujoco.MjData(m)
 
@@ -100,7 +100,7 @@ def main():
     # 2. Compare with the formula
     # ----------------------------------------------------------------------
     print("\n=== 2. Rest sink: simulation against the formula (in micrometres) ===")
-    print("(slide 22 prints mm with 2 decimals, which hides most of it)")
+    print("(slide 45 prints mm with 2 decimals, which hides most of it)")
     SPHERE = """<mujoco><worldbody><geom type="plane" size="1 1 .1"/>
       <body pos="0 0 .1"><freejoint/><geom type="sphere" size=".1" mass="8"/></body>
       </worldbody></mujoco>"""
@@ -138,7 +138,7 @@ def main():
           " g, timeconst and solimp, not on the mass.")
 
     # ----------------------------------------------------------------------
-    # 3. Slide 16 notes: raise dmin and dmax
+    # 3. Slide 38 notes: raise dmin and dmax
     # ----------------------------------------------------------------------
     print("\n=== 3. First fix for sinking: solimp 0.9/0.95 -> 0.95/0.99 ===")
     for tc in [0.02, 0.05]:

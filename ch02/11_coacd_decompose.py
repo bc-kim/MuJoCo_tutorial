@@ -1,13 +1,13 @@
-"""Lecture 2, slides 19-22: convex decomposition with CoACD, mesh to MJCF.
+"""Lecture 2, slides 31-33, 35: convex decomposition with CoACD, mesh to MJCF.
 
-  1. Slide 22, option 1: the CoACD code on the mug (threshold 0.05)
-  2. Slide 20: vary the threshold. Fewer pieces = faster but less faithful.
+  1. Slide 35, option 1: the CoACD code on the mug (threshold 0.05)
+  2. Slide 32: vary the threshold. Fewer pieces = faster but less faithful.
      For each result: does the cavity stay open (a ball falls in)? Does the
      handle stay open (is the middle of the handle hole outside all pieces)?
      Candidate collision pairs grow as k1 x k2.
-  3. Slide 22: write the MJCF. Each piece is one mesh asset and one
+  3. Slide 35: write the MJCF. Each piece is one mesh asset and one
      collision geom on the same body; the original mesh is the visual geom.
-  4. Slide 21: V-HACD and obj2mjcf, if they are installed.
+  4. Slide 33: V-HACD and obj2mjcf, if they are installed.
 
 CoACD takes 1-3 minutes per threshold on this mug (depending on load), so
 the pieces are cached in outputs/mug_coacd_<threshold>/. The first run
@@ -75,7 +75,7 @@ def main():
     mesh_path = mug.write_mug()
 
     # ----------------------------------------------------------------------
-    # 1. The slide 22 code. mug.decompose() runs exactly these lines:
+    # 1. The slide 35 code. mug.decompose() runs exactly these lines:
     #      import coacd, trimesh
     #      mesh  = trimesh.load("mug.obj", force="mesh")
     #      parts = coacd.run_coacd(coacd.Mesh(mesh.vertices, mesh.faces),
@@ -100,7 +100,7 @@ def main():
     # ----------------------------------------------------------------------
     # 2. Threshold sweep
     # ----------------------------------------------------------------------
-    print("\n=== 2. Lower threshold, more pieces (slide 20) ===")
+    print("\n=== 2. Lower threshold, more pieces (slide 32) ===")
     cup_volume = mug.cup_mesh().volume
     single_hull = trimesh.load(mesh_path, force="mesh").convex_hull.volume
     print(f"{'threshold':>9s} {'k':>3s} {'CoACD s':>7s} {'volume/cup':>10s} "
@@ -127,7 +127,7 @@ def main():
           "k1 x k2.")
 
     # ----------------------------------------------------------------------
-    # 3. Write the MJCF (slide 22)
+    # 3. Write the MJCF (slide 35)
     # ----------------------------------------------------------------------
     print("\n=== 3. MJCF: one mesh asset and one collision geom per piece ===")
     spec = mug.mug_spec(0.05)
@@ -144,7 +144,7 @@ def main():
             print("   " + line.strip())
 
     # ----------------------------------------------------------------------
-    # 4. The other tools on slides 21-22
+    # 4. The other tools on slides 33, 35
     # ----------------------------------------------------------------------
     print("\n=== 4. V-HACD and obj2mjcf ===")
     if importlib.util.find_spec("vhacdx"):
@@ -170,9 +170,9 @@ BALL_RGB = [(0.9, 0.9, 0.9), (0.85, 0.25, 0.2), (0.95, 0.6, 0.1),
             (0.25, 0.7, 0.3), (0.3, 0.5, 0.95)]
 
 
-def sweep_model(table):
+def sweep_model(table, sky=False):
     """All five mugs in one model (so the viewer has every piece's mesh),
-    each with a ball above it."""
+    each with a ball above it. sky=True: light background for pictures."""
     spec = None
     xs = [SPACING * (i - 2) for i in range(len(table))]
     for i, ((t, *_), x) in enumerate(zip(table, xs)):
@@ -181,11 +181,56 @@ def sweep_model(table):
         ball.add_freejoint()
         ball.add_geom(type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[0.015, 0, 0],
                       rgba=list(BALL_RGB[i]) + [1])
+    if sky:
+        spec.add_texture(name="sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX,
+                         builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
+                         rgb1=[1, 1, 1], rgb2=[0.82, 0.86, 0.9], width=256, height=1536)
     m = spec.compile()
     # see-through pieces and hull, so a marker inside a closed handle shows
     m.geom_rgba[m.geom_group == 3, 3] = 0.6
     m.geom_rgba[m.geom("m0_hull").id, 3] = 0.6
     return m, xs
+
+
+def pieces_picture(table):
+    """The picture on the slide: the single hull and the four thresholds side
+    by side, collision geometry only (visual meshes hidden), pieces coloured."""
+    import matplotlib
+    import mediapy
+    from PIL import Image, ImageDraw, ImageFont
+
+    m, xs = sweep_model(table, sky=True)
+    m.geom_rgba[m.geom_group == 3, 3] = 1.0
+    m.geom_rgba[m.geom("m0_hull").id, 3] = 1.0
+    m.vis.global_.offwidth, m.vis.global_.offheight = 1600, 520
+    d = mujoco.MjData(m)
+    mujoco.mj_forward(m, d)
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = [0, 0, 0.05]
+    cam.distance, cam.azimuth, cam.elevation = 0.42, 90, -28
+    opt = mujoco.MjvOption()
+    opt.flags[mujoco.mjtVisFlag.mjVIS_CONVEXHULL] = True   # model A drawn as its hull
+    opt.geomgroup[2] = 0                     # hide the visual meshes
+    opt.geomgroup[3] = 1                     # show the collision pieces
+    for i in range(len(table)):              # and the balls, not needed here
+        m.geom_rgba[m.body_geomadr[m.body(f"ball{i}").id], 3] = 0
+    with mujoco.Renderer(m, 520, 1600) as r:
+        r.update_scene(d, cam, scene_option=opt)
+        img = Image.fromarray(r.render())
+    fonts = Path(matplotlib.get_data_path()) / "fonts/ttf"
+    font = ImageFont.truetype(str(fonts / "DejaVuSans-Bold.ttf"), 30)
+    small = ImageFont.truetype(str(fonts / "DejaVuSans.ttf"), 22)
+    draw = ImageDraw.Draw(img)
+    half_w = cam.distance * np.tan(np.radians(m.vis.global_.fovy / 2)) * 1600 / 520
+    for (t, k, _, _, is_open), x in zip(table, xs):
+        xc = 800 + x / half_w * 800
+        draw.text((xc, 400), "1 hull" if t is None else f"k = {k}", font=font, fill=(40, 40, 40), anchor="mt")
+        draw.text((xc, 438), "single hull" if t is None else f"t = {t:g}", font=small, fill=(90, 90, 90), anchor="mt")
+        draw.text((xc, 466), "handle open" if is_open else "handle closed", font=small,
+                  fill=(40, 130, 60) if is_open else (190, 60, 40), anchor="mt")
+    png = OUT / "coacd_pieces.png"
+    mediapy.write_image(png, np.asarray(img))
+    print(f"Saved {png} (collision geometry only: 1 hull, then thresholds {', '.join(f'{t:g}' for t in THRESHOLDS)})")
 
 
 def show_viewer(table):
@@ -274,6 +319,7 @@ if __name__ == "__main__":
                         help="terminal output and files only, no window")
     args = parser.parse_args()
     table = main()
+    pieces_picture(table)
     if not args.no_window:
         print("\nOpening the viewer: the threshold sweep side by side.")
         show_viewer(table)

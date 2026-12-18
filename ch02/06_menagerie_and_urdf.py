@@ -1,4 +1,4 @@
-"""Lecture 2, slides 10-11: reusing existing models (Menagerie and URDF).
+"""Lecture 2, slides 17-19: reusing existing models (Menagerie and URDF).
 
   1. Load the Franka Panda from MuJoCo Menagerie (via robot_descriptions)
      and look at how it is organised: classes, visual vs collision geoms.
@@ -99,7 +99,7 @@ print("Continue editing there: add actuators, sensors, contact settings.")
 # --------------------------------------------------------------------------
 # 3. Compare the converted URDF with the Menagerie model
 # --------------------------------------------------------------------------
-print("\n=== 3. Check the converted model (slide 11 notes) ===")
+print("\n=== 3. Check the converted model (slide 19) ===")
 print(f"actuators: URDF {mu.nu}, Menagerie {mm.nu}   "
       f"(URDF has no actuators; its <transmission> tags are ignored)")
 print(f"total mass: URDF {mu.body_mass.sum():.2f} kg, Menagerie "

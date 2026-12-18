@@ -1,4 +1,4 @@
-"""Lecture 1, slides 14 and 19: one call to mj_step, and reading the state.
+"""Lecture 1, slides 27 and 36: one call to mj_step, and reading the state.
 
 Options live in the model (m.opt), results live in the data (d.qpos, ...).
 
@@ -22,6 +22,8 @@ from pathlib import Path
 
 import mujoco
 import numpy as np
+
+import viz  # noqa: F401  (closing the viewer window waits until it is gone)
 
 HERE = Path(__file__).parent
 OUT = HERE / "outputs"
@@ -57,11 +59,11 @@ print(f"\nFinal height {d.qpos[2]:.5f} m (box half-size 0.1 m)")
 print(f"Final quaternion {np.round(d.qpos[3:], 6) + 0.0}  (still upright)")
 
 # --------------------------------------------------------------------------
-# Slide 14: what one mj_step does with the default semi-implicit Euler
+# Slide 27: what one mj_step does with the default semi-implicit Euler
 #   v(t+h) = v(t) + h a(t)
 #   q(t+h) = q(t) + h v(t+h)     <- uses the NEW velocity
 # --------------------------------------------------------------------------
-print("\n=== Checking one step by hand (box in free fall) ===")
+print("\n=== One step: our own two lines vs mj_step (box in free fall) ===")
 mujoco.mj_resetData(m, d)
 for _ in range(10):
     mujoco.mj_step(m, d)
@@ -73,11 +75,13 @@ a0 = d.qacc[2]
 
 v1_pred = v0 + h * a0
 z1_pred = z0 + h * v1_pred
+z1_explicit = z0 + h * v0          # explicit Euler would use the OLD velocity
 
 mujoco.mj_step(m, d)
 print(f"acceleration a      = {a0:.5f} m/s^2 (gravity)")
 print(f"predicted  v(t+h)   = {v1_pred:.8f}   simulated = {d.qvel[2]:.8f}")
 print(f"predicted  z(t+h)   = {z1_pred:.8f}   simulated = {d.qpos[2]:.8f}")
+print(f"explicit Euler z    = {z1_explicit:.8f}   (old velocity: does not match)")
 
 
 # ==========================================================================
@@ -87,12 +91,12 @@ PLOT_T = 1.0          # time axis of the live plots [s]
 KEY_SPACE, KEY_RIGHT, KEY_BACKSPACE = 32, 262, 259
 
 
-def make_figure(title, ymin, ymax, rgb):
+def make_figure(title, ymin, ymax, rgb, ygrid=4):
     fig = mujoco.MjvFigure()
     mujoco.mjv_defaultFigure(fig)
     fig.title = title
     fig.xlabel = "time [s]"
-    fig.gridsize[:] = [5, 4]
+    fig.gridsize[:] = [5, ygrid]       # limits are rounded out to whole ticks
     fig.range[0] = [0, PLOT_T]
     fig.range[1] = [ymin, ymax]
     fig.figurergba[3] = 0.6
@@ -120,7 +124,7 @@ def options_panel():
 
 
 def state_panel(dd):
-    """Everything slide 19 reads, labelled entry by entry."""
+    """Everything slide 36 reads, labelled entry by entry."""
     q, v = dd.qpos, dd.qvel
     fmt = dict(precision=3, suppress_small=True, floatmode="fixed")
     labels = ["d  (state, in the data)", "time",
@@ -136,9 +140,9 @@ def state_panel(dd):
 def step_panel(check):
     """Semi-implicit Euler by hand vs MuJoCo, for the last single step."""
     if check is None:
-        return ("one mj_step (slide 14)",
+        return ("one mj_step (slide 27)",
                 "pause with Space, then press Right arrow")
-    labels = ["one mj_step (slide 14)", "a = qacc[2]",
+    labels = ["one mj_step (slide 27)", "a = qacc[2]",
               "v+ = v + h a", "    MuJoCo qvel[2]",
               "z+ = z + h v+", "    MuJoCo qpos[2]"]
     values = ["", f"{check['a']:.5f} m/s^2",
@@ -151,8 +155,8 @@ def show_viewer(speed: float):
     import mujoco.viewer
 
     dd = mujoco.MjData(m)
-    fig_z = make_figure("height z [m]", 0.0, 1.05, (0.9, 0.4, 0.2))
-    fig_v = make_figure("velocity vz [m/s]", -4.5, 1.0, (0.2, 0.6, 1.0))
+    fig_z = make_figure("height z [m]", 0.0, 1.0, (0.9, 0.4, 0.2), ygrid=3)
+    fig_v = make_figure("velocity vz [m/s]", -5.0, 1.0, (0.2, 0.6, 1.0))
     state = {"paused": False, "single": 0, "reset": False, "check": None}
 
     # This script steps the physics itself, so the viewer's own Space and
@@ -214,6 +218,8 @@ def show_viewer(speed: float):
             font = mujoco.mjtFontScale.mjFONTSCALE_150
             grid = mujoco.mjtGridPos
             status = "PAUSED" if state["paused"] else f"running {speed:g}x"
+            if not v.is_running():   # window closed: the call would wait forever
+                break
             v.set_texts([
                 (font, grid.mjGRID_TOPLEFT, *opt_text),
                 (font, grid.mjGRID_TOPRIGHT, *state_panel(dd)),
@@ -230,6 +236,8 @@ def show_viewer(speed: float):
                 # vp.left is non-zero when a side UI panel is shown.
                 w, hgt = vp.width // 4, vp.height // 4
                 x = vp.left + vp.width - w
+                if not v.is_running():   # window closed: the call would wait forever
+                    break
                 v.set_figures([
                     (mujoco.MjrRect(x, vp.bottom + hgt, w, hgt), fig_z),
                     (mujoco.MjrRect(x, vp.bottom, w, hgt), fig_v),

@@ -1,4 +1,4 @@
-"""Lecture 4, slide 13: control rate is not simulation rate.
+"""Lecture 4, slide 24: control rate is not simulation rate.
 
 Physics runs at 500 Hz (h = 2 ms). A real controller runs at its own rate
 and holds its command between updates (zero-order hold). The slide's loop:

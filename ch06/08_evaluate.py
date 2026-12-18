@@ -1,8 +1,8 @@
-"""Lecture 6, slides 19-20: load a saved policy, measure it, and watch it.
+"""Lecture 6, slides 29-30: load a saved policy, measure it, and watch it.
 
-Slide 20: "numbers are not enough ... render a short video of the policy and
+Slide 30: "numbers are not enough ... render a short video of the policy and
 look at it." This script loads a model saved by 06_train_reach.py, runs it
-with deterministic=True (the action you would deploy, slide 19), prints the
+with deterministic=True (the action you would deploy, slide 29), prints the
 success rate and final distance, and writes an MP4 of a few episodes.
 
 Then it opens the MuJoCo viewer and plays the policy live, episode after

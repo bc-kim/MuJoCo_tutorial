@@ -1,4 +1,4 @@
-"""Lecture 7, slides 17 and 20 (step 3): sim-to-sim before sim-to-real.
+"""Lecture 7, slides 33 and 37 (step 3): sim-to-sim before sim-to-real.
 
 Take a Go1 joystick policy trained in MJX/Warp (07_train_ppo.py) and run it in
 plain CPU MuJoCo (float64), with no JAX in the physics loop:
@@ -227,7 +227,7 @@ def main():
     print(f"\nA policy that passes: survives every row and keeps vx near "
           f"{command[0]} m/s.")
     print("If it fails a row, widen that randomisation in training (pushes,"
-          "\nfriction, latency) before going near hardware (slide 17).")
+          "\nfriction, latency) before going near hardware (slide 33).")
 
     # Video of the hardest scenario
     frames = []

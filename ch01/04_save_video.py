@@ -1,4 +1,4 @@
-"""Lecture 1, slide 20: saving a video without a window.
+"""Lecture 1, slide 35: saving a video without a window.
 
 Physics at 500 Hz, pictures at 30 Hz: render only the frames you need.
 

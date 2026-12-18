@@ -18,6 +18,7 @@ Two rules learned the hard way:
   * Figure rectangles must include the viewport origin (vp.left, vp.bottom).
 """
 
+import threading
 import time
 
 import mujoco
@@ -124,3 +125,36 @@ def sleep_until(frame_start, frame_sim_time, speed):
     remaining = frame_sim_time / speed - (time.perf_counter() - frame_start)
     if remaining > 0:
         time.sleep(remaining)
+
+
+# --------------------------------------------------------------------------
+# Closing the window: let it finish before the script goes on or exits
+# --------------------------------------------------------------------------
+def _close_waits_for_window():
+    """Make viewer.close() (also run at the end of `with launch_passive(...)`)
+    wait until the window has really gone. The window lives on a background
+    thread that is still tearing itself down when the loop ends; a script
+    that exits meanwhile races with it (glfw.terminate at exit), and the
+    process crashes, so Windows takes a few seconds to close it."""
+    try:
+        import mujoco.viewer as mv
+    except Exception:          # no display libraries: no viewer to fix
+        return
+    if getattr(mv.Handle.close, "waits_for_window", False):
+        return                 # another helper module did it already
+    close = mv.Handle.close
+
+    def close_and_wait(self, timeout=5.0):
+        close(self)
+        me = threading.current_thread()
+        if getattr(me, "_target", None) is mv._launch_internal:
+            return             # called from the window thread (key callback)
+        end = time.perf_counter() + timeout
+        while self._sim() is not None and time.perf_counter() < end:
+            time.sleep(0.005)
+
+    close_and_wait.waits_for_window = True
+    mv.Handle.close = close_and_wait
+
+
+_close_waits_for_window()

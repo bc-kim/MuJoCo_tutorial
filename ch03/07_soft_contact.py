@@ -1,23 +1,25 @@
-"""Lecture 3, slides 14-16: the soft contact model, solref and solimp.
+"""Lecture 3, slides 36-38: the soft contact model, solref and solimp.
 
-Each constraint row aims for a reference acceleration (slide 14)
+Each constraint row aims for a reference acceleration (slide 36)
     a* = -b v - k r          r: violation (penetration < 0), v: its rate
-with (slide 15, positive solref = "timeconst dampratio")
+with (slide 37, positive solref = "timeconst dampratio")
     b = 2 / (dmax * timeconst)
     k = d(r) / (dmax^2 * timeconst^2 * dampratio^2)
-and d(r) the impedance from solimp = "dmin dmax width midpoint power" (slide 16).
+and d(r) the impedance from solimp = "dmin dmax width midpoint power" (slide 38).
 
 MuJoCo stores, per constraint row i, efc_KBIP[i] = [K, B, d(r), d'(r)] with
 k = K * d(r). This script reads those numbers for the Lecture 1 falling box and
 checks them against the formulas, then checks:
   - the refsafe rule (timeconst is raised to 2h),
   - the negative "direct" format solref = "-stiffness -damping",
-  - the impedance curve d(r) of slide 16 (plot).
+  - the impedance curve d(r) of slide 38 (plot).
 
 The numbers are printed to the terminal; a plot window then shows the
 impedance curve d(r) and the reference acceleration a* = -b v - k r against
 depth, with MuJoCo's own values as dots on the formula lines (also saved to
 outputs/).
+
+It also writes outputs/solref_drop.mp4, the video on slide 37.
 
 Run:   python 07_soft_contact.py
        python 07_soft_contact.py --no-window   (terminal output only)
@@ -98,7 +100,7 @@ def main():
         print(f"  timeconst {t}: K = {first_contact_row(m, d, 0.0995)['K']:.1f}")
 
     # ----------------------------------------------------------------------
-    # 2. refsafe: timeconst is raised to at least 2h (slide 15, last line)
+    # 2. refsafe: timeconst is raised to at least 2h (slide 37, last line)
     # ----------------------------------------------------------------------
     print(f"\n=== refsafe (h = {h * 1e3:.0f} ms, so 2h = {2 * h * 1e3:.0f} ms) ===")
     m.geom_solref[:, 0] = 0.001             # asks for a 1 ms time constant
@@ -124,7 +126,7 @@ def main():
     m.geom_solref[:] = [0.02, 1.0]
 
     # ----------------------------------------------------------------------
-    # 4. Slide 16: the impedance curve
+    # 4. Slide 38: the impedance curve
     # ----------------------------------------------------------------------
     fig, (ax, ax2) = plt.subplots(1, 2, figsize=(13, 4.3))
     depth = np.linspace(0, 2e-3, 400)
@@ -145,7 +147,7 @@ def main():
            title="solimp: impedance d(r)")
     ax.legend(loc="lower right")
 
-    # Slide 14-15: the reference acceleration a* = -b v - k r for the box
+    # Slides 36-37: the reference acceleration a* = -b v - k r for the box
     # moving down at 0.1 m/s, for three time constants. Lines: the formulas
     # with d(r); dots: efc_aref read from MuJoCo.
     v = -0.1
@@ -170,8 +172,58 @@ def main():
     png = OUT / "solimp_impedance.png"
     fig.savefig(png, dpi=120)
     print(f"\nSaved {png}")
+    solref_video()
     if not args.no_window:
         plt.show()
+
+
+SOLREF_LANES = [("solref 0.005 1", (0.005, 1.0)), ("0.02 1 (default)", (0.02, 1.0)),
+                ("0.1 1", (0.1, 1.0)), ("0.02 0.2", (0.02, 0.2))]
+
+
+def solref_video(seconds: float = 2.0, drop: float = 0.15):
+    """The video on slide 37: the Lecture 1 box dropped from 0.15 m onto the
+    floor with four solref settings, seen from the side at floor level (the
+    floor hides what sank). Prints the deepest penetration, the depth at the
+    end and the rebound height. Saved to outputs/solref_drop.mp4."""
+    import viewer_tools as vt
+
+    lanes = []
+    for title, sr in SOLREF_LANES:
+        spec = mujoco.MjSpec.from_file(str(HERE / "falling_box.xml"))
+        vt.studio(spec)
+        spec.geom("floor").size = [1.2, 1.2, 0.1]
+        spec.body("box").pos = [0, 0, 0.1 + drop]
+        m = spec.compile()
+        m.geom_solref[:] = sr
+        d = mujoco.MjData(m)
+        mujoco.mj_forward(m, d)
+        st = dict(max_depth=0.0, touched=False, up=False, bounce=0.0)
+
+        def advance(t, m=m, d=d, st=st):
+            while d.time < t - 1e-9:
+                mujoco.mj_step(m, d)
+                depth = 0.1 - d.qpos[2]
+                st["max_depth"] = max(st["max_depth"], depth)
+                if depth > 0:
+                    st["touched"] = True
+                if st["touched"] and d.qvel[2] > 0:
+                    st["up"] = True
+                if st["up"]:
+                    st["bounce"] = max(st["bounce"], -depth)
+
+        cam = mujoco.MjvCamera()
+        cam.lookat[:] = [0, 0, 0.12]
+        cam.distance, cam.azimuth, cam.elevation = 0.95, 90, -3
+        lanes.append(dict(title=title, m=m, d=d, advance=advance, cam=cam, st=st,
+                          value=lambda d=d: f"depth {max(0.0, 0.1 - d.qpos[2]) * 1e3:5.1f} mm"))
+    vt.lanes_video(OUT / "solref_drop.mp4", lanes, seconds,
+                   footer=f"solref = timeconst dampratio;  dropped from {drop:g} m;  real time")
+    print(f"\n=== Slide 37 video: box dropped from {drop:g} m ===")
+    for ln in lanes:
+        st, d = ln["st"], ln["d"]
+        print(f"{ln['title']:18s} deepest {st['max_depth'] * 1e3:6.2f} mm,  at {seconds:g} s "
+              f"{(0.1 - d.qpos[2]) * 1e3:6.3f} mm,  rebound {st['bounce'] * 1e3:5.1f} mm")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 <!--
-  Lecture 4, slides 3-5: the three actuators from slide 5, each on its own joint.
+  Lecture 4, slides 7-9: the three actuators from slide 9, each on its own joint.
 
     shoulder  motor     ctrl is a torque command, gear 100  -> up to +-100 N*m
     elbow     position  ctrl is a target angle [rad], built-in PD loop
@@ -45,7 +45,7 @@
     </body>
   </worldbody>
 
-  <!-- Slide 5, verbatim. d.ctrl[0], [1], [2] follow this order. -->
+  <!-- Slide 9, verbatim. d.ctrl[0], [1], [2] follow this order. -->
   <actuator>
     <motor    name="shoulder" joint="j1" gear="100" ctrlrange="-1 1"/>
     <position name="elbow"    joint="j2" kp="200" kv="20" ctrlrange="-2.6 2.6"/>

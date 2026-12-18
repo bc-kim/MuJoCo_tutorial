@@ -1,4 +1,5 @@
 # Lecture 7: GPU Parallel Simulation with MJX and MuJoCo Warp
+[한국어](README.ko.md)
 
 Example code for Lecture 7. Each script matches one or more slides.
 
@@ -9,18 +10,27 @@ slows the training down.
 
 | Script | Slides | What it shows | Window (skip with `--no-window`) |
 |---|---|---|---|
-| `01_jax_basics.py` | 5, 6 | `jit`, `vmap`, `grad` on the pendulum energy; compile once, recompile on a new shape; `x.at[i].set(v)`; jit vs no jit for batch sizes 1 to 1 M | Matplotlib: time per call (compile vs reuse), jit vs no jit vs NumPy (log-log), `E(q)` and `jax.grad` against `9.81 sin q` |
-| `02_mjx_batch_step.py` | 4, 7, 8 | `mjx.put_model`/`put_data`, a batch with randomized `qpos`, `jit(vmap(mjx.step))`, check against CPU MuJoCo; `--impl warp` for MJX's Warp back end | Viewer: the batch live, 9 robots side by side (their `qpos` copied into CPU `mjData`), gold ghost = CPU float64 robot 0; panel with throughput and the difference, torso-height plot |
-| `03_mjx_slowdowns.py` | 9, 18 | Contact slots of the full Menagerie Go1 vs Playground's MJX Go1, recompiling, host copies, one exploding world (detect and reset), memory per world | Matplotlib: bar charts of A-E (steps/s, compile times, host copies, the NaN world before/after reset, MiB for 4,096 worlds) |
-| `04_warp_basics.py` | 10, 11 | MuJoCo Warp from Python: 4,096 humanoids, CUDA graph capture, per-world start states, float32 vs float64 | Viewer: all worlds stepped on the GPU, 9 drawn side by side, gold ghost = CPU float64 world 0; plots of torso heights and % of all worlds fallen |
-| `05_throughput.py` | 4, 12, 19 | Demo 1: steps/s from 1 to 65,536 Go1s, CPU (1 and 24 threads) vs Warp GPU vs MJX; plot and CSV | Matplotlib: log-log throughput chart with the GPU/CPU crossover and peak marked, speed-up over one CPU thread (`--max-envs 512` for a quick run) |
-| `06_playground_rollout.py` | 13, 20 | Playground registry, `Go1JoystickFlatTerrain`, jit'd reset/step rollout with a random, zero or trained policy, video, vmapped batch | Viewer following the Go1 live: panel with the policy source (trained / smoke / random / zero), command and measured velocity, arrows on the robot, plots of commanded vs measured speed and yaw rate; Up/Down change the command |
-| `07_train_ppo.py` | 14, 20 | Brax PPO on Go1 joystick with Playground's tuned settings; `--smoke` for a tiny CPU run | Matplotlib after training: eval reward vs steps, steps vs wall time (compile time shaded) |
-| `train_go1_colab.ipynb` | 14, 20 | The full Go1 training run on a free Colab GPU (no install); download the policy into `policies/` | |
-| `policies/` | 13, 17, 20 | Trained policy committed to the repository; `06` and `09` use it automatically | |
-| `08_sysid.py` | 15, 16 | System identification with `least_squares` (slide code), per joint, excitation, 1,024 candidates in parallel | Viewer: 4 arms replay the same log side by side ('real', initial guess, one-value fit, per-joint fit) with parameters and live error; then matplotlib: fitted vs 'real' angles (`--no-viewer`: plot only) |
-| `09_sim_to_sim.py` | 17, 20 | Run the policy in CPU MuJoCo (float64) with full collisions, low friction, pushes and delay; observation check against Playground | Viewer: the same policy in the training simulator (MJX, left) and in CPU MuJoCo (orange, right) side by side; keys 1-6 pick the CPU scenario; speed plot vs command, falls per side |
-| `10_warp_torch_ppo.py` | (advanced) | GPU RL on native Windows without JAX: MuJoCo Warp physics + PyTorch PPO, cart-pole balance or `--task swingup`, all on the GPU | After training: viewer with the trained policy on 5 GPU worlds side by side (P pushes the carts), learning curve and pole angles as plots; then the matplotlib learning curve |
+| `01_jax_basics.py` | 9, 10 | `jit`, `vmap`, `grad` on the pendulum energy; compile once, recompile on a new shape; `x.at[i].set(v)`; jit vs no jit for batch sizes 1 to 1 M | Matplotlib: time per call (compile vs reuse), jit vs no jit vs NumPy (log-log), `E(q)` and `jax.grad` against `9.81 sin q` |
+| `12_jit_control_flow.py` | 11 | Inside `jit`: an `if` on a value fails (`jnp.where`, `lax.cond` instead, also under `vmap`); static arguments compile again for every value; a Python loop is unrolled (compile time vs `lax.fori_loop`) | Matplotlib: compile time against loop length, Python loop vs `lax.fori_loop` (log-log) |
+| `16_compile_cost.py` | 12 | The first call of the batched Go1 step split into trace, lower and compile, each in a fresh process; the persistent compilation cache (`outputs/jax_cache/`) | Matplotlib: seconds before the first step, no cache / cold cache / warm cache |
+| `02_mjx_batch_step.py` | 7, 13, 14 | `mjx.put_model`/`put_data`, a batch with randomized `qpos`, `jit(vmap(mjx.step))`, check against CPU MuJoCo; `--impl warp` for MJX's Warp back end | Viewer: the batch live, 9 robots side by side (their `qpos` copied into CPU `mjData`), gold ghost = CPU float64 robot 0; panel with throughput and the difference, torso-height plot |
+| `13_mjx_randomize.py` | 15 | Domain randomization on the device: `geom_friction` gets a world axis (256 frictions), `vmap` with `in_axes` maps model and data together; checked against Coulomb `v0² / (2 mu g)` | Matplotlib: slide distance against friction, one dot per world, Coulomb curve |
+| `03_mjx_slowdowns.py` | 8, 16, 34 | Contact slots of the full Menagerie Go1 vs Playground's MJX Go1, recompiling, host copies, one exploding world (detect and reset), memory per world | Matplotlib: bar charts of A-E (steps/s, compile times, host copies, the NaN world before/after reset, MiB for 4,096 worlds) |
+| `15_mjx_grad.py` | 17, 18 | `jax.grad` through 250 `mjx.step` calls tunes a throw (checked against finite differences); a wall makes the gradient wrong (`jax.jacfwd`, since the contact solver loops) | Matplotlib: miss distance per gradient step; end point against launch speed with the gradients drawn as slopes |
+| `04_warp_basics.py` | 19, 20 | MuJoCo Warp from Python: 4,096 humanoids, CUDA graph capture, per-world start states, float32 vs float64 | Viewer: all worlds stepped on the GPU, 9 drawn side by side, gold ghost = CPU float64 world 0; plots of torso heights and % of all worlds fallen |
+| `17_float32_chaos.py` | 21 | Double pendulum: CPU float64, CPU float64 started 1e-9 rad off, MJX float32; when they part, and the energy; writes `outputs/float32_chaos.mp4` | Matplotlib: angle difference from the float64 run (log), energy against time |
+| `05_throughput.py` | 7, 8, 22, 36 | Demo 1: steps/s from 1 to 65,536 Go1s, CPU (1 and 24 threads) vs Warp GPU vs MJX; plot and CSV | Matplotlib: log-log throughput chart with the GPU/CPU crossover and peak marked, speed-up over one CPU thread (`--max-envs 512` for a quick run) |
+| `06_playground_rollout.py` | 24, 37 | Playground registry, `Go1JoystickFlatTerrain`, jit'd reset/step rollout with a random, zero or trained policy, video, vmapped batch | Viewer following the Go1 live: panel with the policy source (trained / smoke / random / zero), command and measured velocity, arrows on the robot, plots of commanded vs measured speed and yaw rate; Up/Down change the command |
+| `14_auto_reset.py` | 25 | 1,024 cart-poles reset with a mask inside one compiled scan, against copying to NumPy every step | Matplotlib: episode lengths, when each of the first 40 worlds reset |
+| `07_train_ppo.py` | 26, 37 | Brax PPO on Go1 joystick with Playground's tuned settings; `--smoke` for a tiny CPU run | Matplotlib after training: eval reward vs steps, steps vs wall time (compile time shaded) |
+| `train_go1_colab.ipynb` | 26, 37 | The full Go1 training run on a free Colab GPU (no install); download the policy into `policies/` | |
+| `policies/` | 24, 33, 37 | Trained policy committed to the repository; `06` and `09` use it automatically | |
+| `19_ppo_budget.py` | 27, 39 | One PPO iteration of Playground's Go1 in numbers (transitions, minibatches, gradient steps, robot time); draws where the training time goes from the Demo 3 numbers below | Matplotlib: time per million env steps, physics / policy + resets / PPO update |
+| `08_sysid.py` | 30, 31 | System identification with `least_squares` (slide code), per joint, excitation, 1,024 candidates in parallel | Viewer: 4 arms replay the same log side by side ('real', initial guess, one-value fit, per-joint fit) with parameters and live error; then matplotlib: fitted vs 'real' angles (`--no-viewer`: plot only) |
+| `18_delay_id.py` | 32 | A 20 ms command delay in a simulated stand-in joint: fitting damping without it, then sweeping the model's delay | Matplotlib: the step response with both fits, RMS error against the model's delay |
+| `09_sim_to_sim.py` | 33, 37 | Run the policy in CPU MuJoCo (float64) with full collisions, low friction, pushes and delay; observation check against Playground | Viewer: the same policy in the training simulator (MJX, left) and in CPU MuJoCo (orange, right) side by side; keys 1-6 pick the CPU scenario; speed plot vs command, falls per side |
+| `11_contact_gap.py` | 28, 29 | A finger pushes a tall box: 1 mm of push height (39 vs 41 mm) or 10 % of friction flips sliding into tipping (h* = w / 2mu); then sim vs 20 simulated stand-in "real" trials measured by outcome, trajectory and force, and mu recovered from the force; writes `outputs/contact_gap.mp4` and `contact_gap.png` | Viewer: the three pushes of the video side by side at half speed, panel with outcome, tilt and push force, live tilt plot |
+| `10_warp_torch_ppo.py` | 38 | GPU RL on native Windows without JAX: MuJoCo Warp physics + PyTorch PPO, cart-pole balance or `--task swingup`, all on the GPU | After training: viewer with the trained policy on 5 GPU worlds side by side (P pushes the carts), learning curve and pole angles as plots; then the matplotlib learning curve |
 | `go1.py`, `policy.py` | | Helpers: load the Go1 models, load a saved PPO policy | |
 | `vis.py` | | Helper for the windows: viewer keys, panels, live plots, drawing extra worlds into one viewer | |
 | `warp_env.py` | | Helper for 10: batched cart-pole on MuJoCo Warp seen through zero-copy torch views (obs, reward, GPU resets, CUDA graph) | |
@@ -40,7 +50,7 @@ Outputs (plots, CSV, videos, policy weights) go to `outputs/`.
 
 - All scripts run on Windows. MJX scripts (01-03, 06, 07) use a small default batch so they finish on the CPU.
   On Linux with CUDA JAX the same code runs on the GPU; raise `--batch` to 4096 as on the slides.
-- `mjx.put_model(m, impl="warp")` (MJX's Warp back end, slides 7 and 10) **works on Windows too**, but with CPU-only
+- `mjx.put_model(m, impl="warp")` (MJX's Warp back end, slides 13 and 19) **works on Windows too**, but with CPU-only
   JAX it runs Warp's *CPU* kernels, not the GPU: the arrays live where JAX puts them. It needs contact
   and constraint buffer sizes (`naconmax`, `njmax`) in `put_data`.
 - For real GPU numbers on Windows use MuJoCo Warp directly (04, 05).
@@ -98,6 +108,7 @@ python 07_train_ppo.py --smoke             # Windows / CPU: pipeline check, ~1 m
 python 07_train_ppo.py                     # Linux GPU: the full 200 M-step run
 python 08_sysid.py
 python 09_sim_to_sim.py                    # trained policy if present (search order above)
+python 11_contact_gap.py                   # CPU only: push height, friction, three gap measures
 ```
 
 Add `--no-window` to any of them for terminal output and saved files only. The old `--show` flag of
@@ -114,16 +125,18 @@ them as rough; run twice before quoting.
 
 | Environments | CPU, 1 thread | CPU, 24 threads | MuJoCo Warp, RTX 5090 | MJX (JAX on CPU) |
 |---:|---:|---:|---:|---:|
-| 1 | 107,000 | 83,000 | 4,100 | 120 |
-| 64 | 142,000 | 1,600,000 | 270,000 | 6,000 |
-| 512 | 132,000 | 1,940,000 | 1,850,000 | 8,300 |
-| 4,096 | 132,000 | 2,120,000 | 8,380,000 | 7,100 |
-| 16,384 | 114,000 | 2,130,000 | 14,600,000 | - |
-| 65,536 | 111,000 | 1,940,000 | 14,300,000 | - |
+| 1 | 141,920 | 98,101 | 4,329 | 127 |
+| 64 | 112,251 | 1,679,592 | 276,661 | 6,034 |
+| 512 | 111,041 | 2,133,670 | 1,934,197 | 7,655 |
+| 4,096 | 123,780 | 2,188,544 | 9,171,022 | 8,656 |
+| 16,384 | 112,128 | 2,155,129 | 15,194,775 | - |
+| 65,536 | 112,986 | 2,196,876 | 14,035,423 | - |
 
-- One environment: the GPU is about 25x **slower** than one CPU core (slide 4, first row).
-- The GPU overtakes all 24 CPU threads at about 512 environments and levels off near 15 M steps/s
-  from 16k environments: about 16 hours of robot time per second of wall time.
+(The last run, `outputs/throughput.csv`, as on slides 7, 22 and 36; an earlier run differed by up to 25 %.)
+
+- One environment: the GPU is about 33x **slower** than one CPU core (slide 7).
+- The GPU overtakes all 24 CPU threads between 512 and 4,096 environments and levels off near 15 M steps/s
+  from 16k environments: about 17 hours of robot time per second of wall time.
 - First call, not in the table: Warp kernel compile 12 s (first run of a model, then cached); MJX jit 2-4 s
   per batch size on the CPU.
 - MJX on a Windows CPU is far below CPU MuJoCo. That column is the point of the platform table above, not
@@ -132,7 +145,7 @@ them as rough; run twice before quoting.
 **MJX (02, 03)**
 - `jit(vmap(mjx.step))` with 64 Go1s on the CPU: about 12,000 steps/s; world 0 agrees with CPU MuJoCo to
   about 1e-5 after 1,000 steps (float32 vs float64).
-- Contacts (slide 9): the Menagerie Go1 has 43 collision geoms and 1,112 contact slots per world; Playground's
+- Contacts (slide 16): the Menagerie Go1 has 43 collision geoms and 1,112 contact slots per world; Playground's
   MJX Go1 has 5 geoms (four sphere feet and the floor) and 4 slots. MJX steps it 400-1,000x faster
   (about 9 vs 3,000-12,000 steps/s).
 - A new batch size compiles again (3 s); the same size reuses the compiled code (6 ms).
@@ -153,8 +166,40 @@ parameter sets on 24 threads with `mujoco.rollout`: 0.3 s instead of about 5 s.
 **Sim-to-sim (09)**: our NumPy observation matches Playground's to 1e-5. With the smoke or zero policy the
 robot survives the nominal, full-collision, low-friction and delay runs only because it stands still, and
 falls under pushes. A trained policy must survive every row and track the commanded speed.
+- **Contact gap (11, CPU only):** a 40 × 40 × 120 mm box pushed at 50 mm/s slides when pushed at
+  30-40 mm and tips at 41 mm and above (theory h* = w / 2mu = 40 mm for mu 0.5); at 38 mm, mu 0.55
+  tips it. In free space the same 1 mm moves the finger 1 mm. Against 20 stand-in "real" trials
+  (height 38 ± 1 mm, mu 0.45-0.6) the simulator's outcome matched 11 of 20; the sliding force
+  (0.881 N sim, 0.866 ± 0.072 N "real") recovers each trial's mu within 0.04 when calibrated
+  through the simulator (F / mg alone reads 0.45 for mu 0.5: MuJoCo's soft friction slides below mu N).
 
-## Advanced: GPU RL on native Windows (Warp + PyTorch)
+**Inside jit (12, 16)**: `jit(reset_python)` raises `TracerBoolConversionError`; with `jnp.where` 1,365 of
+4,096 test worlds reset in about 15 µs. A static `h_fall` compiles again for every new value (25-46 ms), an
+array argument once. A 3,000-step Python loop takes 24 s to compile, `lax.fori_loop` 0.09 s, with the same
+result. Go1 with 256 worlds: trace 1.9 s, lower 0.5 s, compile 7.6 s; with a warm persistent cache the
+compile takes 0.3 s (0.7 MB on disk), and tracing and lowering still run.
+
+**Randomized worlds (13)**: 256 frictions in one compiled step (5 s to compile, about 9,600 world-steps/s on
+the CPU). Below mu 0.75 every box slides the Coulomb distance within 0.6 %; 41 boxes with mu ≥ 0.76 tip onto
+the next face instead.
+
+**Gradients (15)**: `jax.grad` (-0.700, 0, -1.031) vs finite differences (-0.699, 0, -1.032); loss and
+gradient cost 7.5x the loss alone; 32 descent steps take the miss from 1,246 mm to 0.99 mm. With the wall:
+slope +1 before contact, then the gradient says -1.9 s at 0.8 m/s while the curve's slope is -0.11 s.
+
+**float32 (17)**: MJX float32 leaves CPU float64 by 0.1 rad after 4.4 s, the float64 run started 1e-9 rad off
+after 7.8 s; the energy (22.56 J) drifts 1.4e-4 J in float32 and 5e-5 J in float64.
+
+**Auto-reset (14)**: 37,060 episodes of 0.17-2.40 s in 20 s of simulated time; 3.3 ms per step for all 1,024
+worlds on the device, 35 ms with a copy to NumPy every step (10.6x).
+
+**PPO budget (19)**: 8,192 envs × 20 steps = 163,840 transitions per iteration, 128 gradient steps, 1,221
+iterations, 1.0 billion physics steps (46 days of robot time).
+
+**Delay (18)**: without a delay in the model, damping fits to 0.77 (true 0.40) with 98 mrad RMS; the sweep finds
+20 ms exactly (0.99 mrad, the noise level), and damping 0.400.
+
+## Demo 3 (slide 38): GPU RL on native Windows (Warp + PyTorch)
 
 `10_warp_torch_ppo.py` builds the loop that Playground and Isaac Lab hide, from parts that all have CUDA on
 native Windows: MuJoCo Warp for physics and PyTorch for the policy and the PPO update (no JAX).

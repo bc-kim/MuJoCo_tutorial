@@ -1,4 +1,4 @@
-"""Lecture 2, slide 15: collision geoms, visual geoms and the bit-mask rule.
+"""Lecture 2, slide 26: collision geoms, visual geoms and the bit-mask rule.
 
     A and B collide  <=>  (contype_A & conaffinity_B) != 0
                        or (contype_B & conaffinity_A) != 0

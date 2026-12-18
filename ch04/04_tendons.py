@@ -1,4 +1,4 @@
-"""Lecture 4, slide 8: tendons, coupling joints and routing cables.
+"""Lecture 4, slide 15: tendons, coupling joints and routing cables.
 
 1. Fixed tendon: one motor on the tendon "finger" = pip + dip bends both
    joints. The tendon force is applied to every joint, times its coef.
@@ -16,6 +16,9 @@ and closes, both fingers moved by one actuator on the tendon "split".
 Plots: cable length with the 0.9 m limit, finger angles, Panda fingers.
 Then the matplotlib plot opens. Space pauses, Right arrow steps 2 ms,
 Backspace restarts.
+
+It also writes outputs/tendons.mp4, the video on slide 15: the same script seen by
+three cameras (cable, finger, Panda gripper), no window needed.
 
 Run:   python 04_tendons.py                 (viewer, then the plot)
        python 04_tendons.py --no-window     (terminal + saved plot only)
@@ -130,6 +133,7 @@ def main():
     png = OUT / "tendon_cable.png"
     fig.savefig(png, dpi=120)
     print(f"\nSaved {png}")
+    tendon_video()
     if args.show:
         print("\nOpening the viewer: close it to see the plot.")
         show_viewer(args.speed)
@@ -148,7 +152,9 @@ def finger_ctrl(t):
     return 0.0 if t < 1 or t >= 9 else (0.2 if t < 5 else 0.4)
 
 
-def show_viewer(speed):
+def make_scene(sky: bool = False):
+    """tendons.xml plus the Menagerie Panda, on the 12 s script, for the viewer
+    and the video (sky=True: a light background for the video)."""
     from robot_descriptions import panda_mj_description
 
     # One model: tendons.xml plus the Menagerie Panda (with its gripper)
@@ -163,6 +169,8 @@ def show_viewer(speed):
         panda.delete(key)
     spec.attach(panda, prefix="panda/", frame=spec.worldbody.add_frame(
                     pos=[1.0, 0.3, 0], quat=[0.7071, 0, 0, -0.7071]))  # faces the camera
+    if sky:
+        lv.studio(spec)
     m = spec.compile()
     d = mujoco.MjData(m)
 
@@ -250,17 +258,79 @@ def show_viewer(speed):
                   f"{d.time:.2f} s"]
         return [(lv.GRID.mjGRID_TOPLEFT, "\n".join(labels), "\n".join(values))]
 
+    def lift_key():
+        st["lift_now"] = True
+
+    reset()
+    return dict(m=m, d=d, tick=tick, reset=reset, draw=draw, panel=panel, lift_key=lift_key, taut=taut,
+                plots=[f_pan, f_fin, f_cab], ids=dict(a_finger=a_finger, a_arm=a_arm, k=k_spring, pip=pip,
+                dip=dip, f1=f1, f2=f2, cable=cable))
+
+
+def show_viewer(speed):
+    sc = make_scene()
+    m, d = sc["m"], sc["d"]
+
     def camera(cam):
         cam.distance, cam.elevation, cam.azimuth = 2.5, -8, 90
         cam.lookat[:] = [0.6, 0, 0.95]
 
-    def lift_key():
-        st["lift_now"] = True
-
-    lv.run(m, d, tick=tick, reset=reset, sim_dt=m.opt.timestep, speed=speed,
-           draw=draw, panels=panel, plots=lambda: [f_pan, f_fin, f_cab],
-           camera=camera, keys=lv.Keys({KEY_LIFT: ("Enter: lift the weight", lift_key)}),
+    lv.run(m, d, tick=sc["tick"], reset=sc["reset"], sim_dt=m.opt.timestep, speed=speed,
+           draw=sc["draw"], panels=sc["panel"], plots=lambda: sc["plots"],
+           camera=camera, keys=lv.Keys({KEY_LIFT: ("Enter: lift the weight", sc["lift_key"])}),
            finished=lambda: d.time >= T_VIEW - 1e-9)
+
+
+def tendon_video(seconds: float = 10.0, fps: int = 30):
+    """The video on slide 15: the viewer's script seen by three cameras, the
+    cable (left), the finger and the Panda gripper (right). Saved to
+    outputs/tendons.mp4."""
+    import mediapy
+    from PIL import Image, ImageDraw
+
+    sc = make_scene(sky=True)
+    m, d, ids = sc["m"], sc["d"], sc["ids"]
+    grip = (d.body("panda/left_finger").xpos + d.body("panda/right_finger").xpos) / 2
+    big, mid = lv.font(26, bold=True), lv.font(23)
+    views = [  # title, lookat, distance, azimuth, elevation, tile (x, y, w, h)
+        ("Cable (spatial tendon)", [0.42, 0, 0.98], 1.05, 90, -4, (0, 0, 640, 720)),
+        ("Finger (fixed tendon)", [-0.38, 0, 0.71], 0.36, 90, -4, (640, 0, 640, 360)),
+        ("Panda gripper: tendon 'split'", grip + [0, 0, 0.02], 0.32, 0, -8, (640, 360, 640, 360))]
+    renderers = {}
+    for *_, (_, _, w, h) in views:
+        if (w, h) not in renderers:
+            renderers[(w, h)] = mujoco.Renderer(m, h - 4, w - 4)
+    frames = []
+    for k in range(int(seconds * fps) + 1):
+        while d.time < k / fps - 1e-9:
+            sc["tick"]()
+        u = d.ctrl[ids["a_finger"]]
+        notes = [f"length {d.ten_length[ids['cable']]:.3f} m   " + ("taut: limit active" if sc["taut"]() else "slack"),
+                 f"ctrl {u:.1f}:  pip {d.qpos[ids['pip']]:.2f}, dip {d.qpos[ids['dip']]:.2f} rad",
+                 f"ctrl {d.ctrl[ids['a_arm'] + 7]:3.0f}:  fingers {1e3 * d.qpos[ids['f1']]:4.1f} / "
+                 f"{1e3 * d.qpos[ids['f2']]:4.1f} mm"]
+        canvas = Image.new("RGB", (1280, 720), (255, 255, 255))
+        for (title, look, dist, az, el, (x, y, w, h)), note in zip(views, notes):
+            cam = mujoco.MjvCamera()
+            cam.lookat[:], cam.distance, cam.azimuth, cam.elevation = look, dist, az, el
+            r = renderers[(w, h)]
+            r.update_scene(d, cam)
+            tile = Image.fromarray(r.render())
+            draw = ImageDraw.Draw(tile)
+            lv.text(draw, (14, 12), title, big)
+            lv.text(draw, (14, h - 18), note, mid, fill=(46, 78, 63), anchor="ls")
+            canvas.paste(tile, (x + 2, y + 2))
+        lv.text(ImageDraw.Draw(canvas), (1266, 14), f"t = {d.time:.2f} s", mid, fill=(90, 90, 90), anchor="ra")
+        frames.append(np.asarray(canvas))
+    for r in renderers.values():
+        r.close()
+    frames += [frames[-1]] * fps
+    import shutil
+    if shutil.which("ffmpeg") is None:  # no ffmpeg on PATH: use the copy from pip (imageio-ffmpeg)
+        import imageio_ffmpeg
+        mediapy.set_ffmpeg(imageio_ffmpeg.get_ffmpeg_exe())
+    mediapy.write_video(OUT / "tendons.mp4", frames, fps=fps)
+    print(f"Saved {OUT / 'tendons.mp4'} ({len(frames)} frames at {fps} Hz)")
 
 
 if __name__ == "__main__":

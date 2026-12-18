@@ -1,9 +1,9 @@
-"""Lecture 4, slides 14-16: three joint-space controllers on the Panda.
+"""Lecture 4, slides 26, 28 and 30: three joint-space controllers on the Panda.
 
-  slide 14  PD                     tau = Kp e + Kd de
-  slide 15  PD + gravity comp.     tau = Kp e + Kd de + qfrc_bias
+  slide 26  PD                     tau = Kp e + Kd de
+  slide 28  PD + gravity comp.     tau = Kp e + Kd de + qfrc_bias
             and the gravcomp shortcut <body gravcomp="1">
-  slide 16  computed torque        tau = M(q) (qdd* + Kp e + Kd de) + qfrc_bias
+  slide 30  computed torque        tau = M(q) (qdd* + Kp e + Kd de) + qfrc_bias
 
 The Panda here has motor actuators, so ctrl is the joint torque in N*m
 (panda_torque.py). Each section checks a claim from the slides with numbers.
@@ -39,7 +39,7 @@ OUT.mkdir(exist_ok=True)
 
 # A pose that loads the shoulder and elbow: arm reaching forward.
 Q_STAR = Q_HOME + np.array([0.0, 0.6, 0.0, 0.6, 0.0, -0.4, 0.0])
-KP, KD = 200.0, 30.0            # slides 14-15: N*m/rad and N*m*s/rad
+KP, KD = 200.0, 30.0            # slides 26 and 28: N*m/rad and N*m*s/rad
 
 
 def hold(m, d, law, T=3.0):
@@ -71,9 +71,9 @@ def main():
     q_des, qd_des = Q_STAR, np.zeros(7)
 
     # ----------------------------------------------------------------------
-    # Slide 14: PD sags by about g(q) / Kp
+    # Slide 26: PD sags by about g(q) / Kp
     # ----------------------------------------------------------------------
-    print(f"=== Slide 14: joint PD, Kp = {KP:.0f}, Kd = {KD:.0f}, holding q* ===")
+    print(f"=== Slide 26: joint PD, Kp = {KP:.0f}, Kd = {KD:.0f}, holding q* ===")
 
     def pd(m, d):
         e, de = q_des - d.qpos, qd_des - d.qvel
@@ -91,9 +91,9 @@ def main():
     print("Close, not exact: g is evaluated at q*, the arm sits at the sagged q.")
 
     # ----------------------------------------------------------------------
-    # Slide 15: add qfrc_bias, and the gravcomp shortcut
+    # Slide 28: add qfrc_bias, and the gravcomp shortcut
     # ----------------------------------------------------------------------
-    print("\n=== Slide 15: PD + qfrc_bias ===")
+    print("\n=== Slide 28: PD + qfrc_bias ===")
 
     def pd_grav(m, d):
         e, de = q_des - d.qpos, qd_des - d.qvel
@@ -119,9 +119,9 @@ def main():
           "limits. Fine for props and mocap targets, not for a robot's motors.")
 
     # ----------------------------------------------------------------------
-    # Slide 16: computed torque
+    # Slide 30: computed torque
     # ----------------------------------------------------------------------
-    print("\n=== Slide 16: computed torque ===")
+    print("\n=== Slide 30: computed torque ===")
     M = np.zeros((m.nv, m.nv))
     d.qpos[:], d.qvel[:] = Q_STAR, 0.3
     mujoco.mj_forward(m, d)

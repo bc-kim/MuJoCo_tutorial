@@ -6,6 +6,7 @@ requires-python = ">=3.11,<3.14"
 dependencies = [
     "coacd>=1.0.14",
     "imageio-ffmpeg>=0.8.2",
+    "manifold3d>=3.0",
     "matplotlib>=3.10.9",
     "mediapy>=1.2.7",
     "mujoco>=4.1.0",

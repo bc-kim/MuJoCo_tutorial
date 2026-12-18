@@ -1,4 +1,4 @@
-"""Lecture 7, slides 5-6: JAX in three ideas, jit, vmap and grad.
+"""Lecture 7, slides 9-10: JAX in three ideas, jit, vmap and grad.
 
   jit   compile a Python function; the first call compiles, later calls run
   vmap  turn a function for one item into one for a whole batch
@@ -41,7 +41,7 @@ print("(Windows: CPU only. Linux/WSL2 with jax[cuda12] shows a CudaDevice.)")
 
 
 # --------------------------------------------------------------------------
-# 1. The slide's code (slide 6)
+# 1. The slide's code (slide 10)
 # --------------------------------------------------------------------------
 def energy(q, v):                      # one pendulum, unit mass and length
     return 0.5 * v**2 - 9.81 * jnp.cos(q)
@@ -49,7 +49,7 @@ def energy(q, v):                      # one pendulum, unit mass and length
 
 fast = jax.jit(jax.vmap(energy))       # a batch, compiled
 q, v = jnp.linspace(0, 1, 4096), jnp.zeros(4096)
-print("\n=== Slide 6 ===")
+print("\n=== Slide 10 ===")
 print(fast(q, v).shape)                # (4096,)
 
 dE_dq = jax.grad(energy)(0.3, 0.0)     # derivative with respect to q
@@ -62,7 +62,7 @@ dE_dv = jax.grad(energy, argnums=1)(0.3, 2.0)
 print(f"dE/dv at v = 2.0: {dE_dv:.6f}   (by hand: v = 2.0)")
 
 # --------------------------------------------------------------------------
-# 2. jit: the first call compiles, later calls just run (slide 5)
+# 2. jit: the first call compiles, later calls just run (slide 9)
 # --------------------------------------------------------------------------
 print("\n=== jit: compile once, run many times ===")
 fast2 = jax.jit(jax.vmap(energy))      # a fresh function: nothing compiled yet
@@ -76,7 +76,7 @@ for call in range(3):
     print(f"call {call}: {call_ms[-1]:8.3f} ms")
 print("The first call includes compilation (tracing + XLA).")
 
-# A new array shape means a new compile (slide 18, 'Recompiling every call').
+# A new array shape means a new compile (slide 34, 'Recompiling every call').
 t0 = time.perf_counter()
 fast2(q[:100], v[:100]).block_until_ready()
 call_ms.append((time.perf_counter() - t0) * 1e3)
@@ -91,7 +91,7 @@ print("Python loop (5 items):", loop)
 print("vmap       (5 items):", np.asarray(fast(q, v)[:5]))
 
 # in_axes says which arguments are batched. None = shared by all items.
-# This is how mjx.step is batched on slide 8: model shared, data batched.
+# This is how mjx.step is batched on slide 14: model shared, data batched.
 energy_g = lambda q, v, g: 0.5 * v**2 - g * jnp.cos(q)     # noqa: E731
 shared_g = jax.vmap(energy_g, in_axes=(0, 0, None))
 print("Moon gravity, shared by the batch:", shared_g(q[:3], v[:3], 1.62))
@@ -102,10 +102,10 @@ print("Moon gravity, shared by the batch:", shared_g(q[:3], v[:3], 1.62))
 dE_dq_batch = jax.jit(jax.vmap(jax.grad(energy)))(q, v)
 err = np.max(np.abs(np.asarray(dE_dq_batch) - 9.81 * np.sin(np.asarray(q))))
 print(f"\nBatched grad, 4096 values, max error vs 9.81 sin(q): {err:.2e}")
-print("(float32: JAX's default precision, the same as MJX and Warp; slide 4)")
+print("(float32: JAX's default precision, the same as MJX and Warp; slide 7)")
 
 # --------------------------------------------------------------------------
-# 5. The price: functional style (slide 5)
+# 5. The price: functional style (slide 9)
 # --------------------------------------------------------------------------
 print("\n=== Functional style ===")
 x = jnp.zeros(5)
@@ -116,7 +116,7 @@ except TypeError as e:
 y = x.at[2].set(1.0)                   # returns a NEW array
 print(f"x.at[2].set(1.0) -> y = {y},  x is unchanged: {x}")
 # mjx.Data works the same way: dx.replace(qpos=...) returns new data
-# (slide 8), while MuJoCo's mjData and MuJoCo Warp change in place.
+# (slide 14), while MuJoCo's mjData and MuJoCo Warp change in place.
 
 
 # --------------------------------------------------------------------------

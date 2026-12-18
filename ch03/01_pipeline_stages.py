@@ -1,4 +1,4 @@
-"""Lecture 3, slides 3-5: inside one call to mj_step.
+"""Lecture 3, slides 6, 7, 9-11, 15: the six stages of mj_step on the test arm.
 
 mj_step = mj_forward (stages 1-5) + integration (stage 6). The Python bindings
 expose each stage as its own function, so we can call them one at a time and
@@ -11,7 +11,7 @@ watch which mjData fields each stage fills in:
   5 Constraint    mj_fwdConstraint    qfrc_constraint, qacc      (+ mj_sensorAcc)
   6 Integration   mj_Euler            qpos, qvel, time
 
-Then we check the equation of motion from slide 5 with the real numbers:
+Then we check the equation of motion from slides 6 and 15 with the real numbers:
     M(q) qacc + qfrc_bias = qfrc_passive + qfrc_actuator + qfrc_applied
                             + J^T xfrc_applied + qfrc_constraint
 
@@ -19,7 +19,7 @@ After the terminal output, a viewer shows the same pipeline on the arm:
 Right arrow runs ONE stage at a time and the panels show which fields that
 stage filled in (contact points and forces appear after stage 1, the forces
 after stages 2-5, the new pose after stage 6). Space runs the simulation,
-and the plots show every force term of slide 5 for both joints.
+and the plots show every force term of slide 15 for both joints.
 
 Run:   python 01_pipeline_stages.py
        python 01_pipeline_stages.py --no-window   (terminal output only)
@@ -45,7 +45,7 @@ m = mujoco.MjModel.from_xml_path(str(HERE / "arm.xml"))
 
 
 def set_state(d):
-    """A state in which every force term of slide 5 is non-zero."""
+    """A state in which every force term of slide 15 is non-zero."""
     mujoco.mj_resetData(m, d)
     d.joint("j1").qpos = -0.5       # arm raised; the j1 spring pulls it back to 0
     d.joint("j2").qpos = 2.01       # just past the +2 rad limit: a limit row
@@ -70,7 +70,7 @@ def show(label, **fields):
 
 
 # --------------------------------------------------------------------------
-# 1. Run the stages one at a time (slide 3)
+# 1. Run the stages one at a time (slides 6, 9-11)
 # --------------------------------------------------------------------------
 d = mujoco.MjData(m)
 set_state(d)
@@ -95,6 +95,21 @@ mujoco.mj_fwdVelocity(m, d)   # stage 2: Coriolis/centrifugal/gravity, springs, 
 mujoco.mj_sensorVel(m, d)
 show("2 mj_fwdVelocity", qfrc_bias=d.qfrc_bias[arm],
      qfrc_passive=d.qfrc_passive[arm], sensor_j1_vel=d.sensor("j1_vel").data)
+
+# Slide 10: the same pose at rest and at 3x the speed. The difference between
+# the rows is the Coriolis and centrifugal part of qfrc_bias; it grows with qvel^2.
+d_v = mujoco.MjData(m)
+rows = []
+for scale in (0.0, 1.0, 3.0):
+    set_state(d_v)
+    d_v.qvel[arm] *= scale
+    mujoco.mj_fwdPosition(m, d_v)
+    mujoco.mj_fwdVelocity(m, d_v)
+    rows.append(d_v.qfrc_bias[arm].copy())
+print(f"  stage 2 on the arm: qfrc_bias at rest {rows[0]}, q_dot (1, 0.5) {rows[1]},"
+      f" q_dot (3, 1.5) {rows[2]}")
+print(f"  motion terms (moving - at rest): {rows[1] - rows[0]} and {rows[2] - rows[0]}"
+      " (3x faster, 9x larger)")
 
 mujoco.mj_fwdActuation(m, d)  # stage 3: ctrl -> actuator forces (gain, gear)
 show("3 mj_fwdActuation", actuator_force=d.actuator_force,
@@ -132,9 +147,9 @@ print("qpos identical:", np.array_equal(d.qpos, d_step.qpos),
       "| qvel identical:", np.array_equal(d.qvel, d_step.qvel))
 
 # --------------------------------------------------------------------------
-# 3. Every force has a name in mjData (slide 5)
+# 3. Every force has a name in mjData (slide 15)
 # --------------------------------------------------------------------------
-print("\n=== Slide 5: M qacc + c = tau + J^T f, with the field names ===")
+print("\n=== Slide 15: M qacc + c = tau + J^T f, with the field names ===")
 d = mujoco.MjData(m)
 set_state(d)
 mujoco.mj_forward(m, d)
@@ -165,6 +180,35 @@ print("qfrc_smooth. Check: qfrc_smooth = passive - bias + actuator + applied + J
                   + d.qfrc_applied + qfrc_xfrc))
 print("Box dofs 2-7: gravity in qfrc_bias is balanced by the contact force"
       " in qfrc_constraint (the box rests on the floor).")
+
+
+# Picture of the test arm in the state above (slide 7), contact points in yellow.
+def save_picture(path):
+    import matplotlib.pyplot as plt
+    import viewer_tools as vt
+    spec = mujoco.MjSpec.from_file(str(HERE / "arm.xml"))
+    vt.studio(spec)
+    mp = spec.compile()
+    dp = mujoco.MjData(mp)
+    dp.joint("j1").qpos, dp.joint("j2").qpos = -0.5, 2.01
+    mujoco.mj_forward(mp, dp)
+    cam = mujoco.MjvCamera()
+    cam.distance, cam.azimuth, cam.elevation = 1.5, 60, -15
+    cam.lookat[:] = [0.25, 0.15, 0.3]
+    opt = mujoco.MjvOption()
+    opt.flags[mujoco.mjtVisFlag.mjVIS_CONTACTPOINT] = 1
+    with mujoco.Renderer(mp, 480, 640) as r:
+        r.update_scene(dp, cam, opt)
+        plt.imsave(path, r.render())
+    print(f"saved {path}")
+
+
+try:
+    out = HERE / "outputs"
+    out.mkdir(exist_ok=True)
+    save_picture(out / "arm_state.png")
+except Exception as e:          # no OpenGL (e.g. a headless server without EGL)
+    print("picture skipped:", e)
 
 
 # ==========================================================================

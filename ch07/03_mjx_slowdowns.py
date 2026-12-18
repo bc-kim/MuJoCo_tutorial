@@ -1,4 +1,4 @@
-"""Lecture 7, slides 9 and 18: what slows MJX down, and GPU pitfalls.
+"""Lecture 7, slides 8, 16 and 34: what slows MJX down, and GPU pitfalls.
 
   A. Many possible contacts  full Menagerie Go1 vs Playground's MJX Go1
   B. Compile time            first call vs later calls; a new shape compiles again
@@ -72,7 +72,7 @@ def main():
     print(f"JAX devices: {jax.devices()}, batch = {B}")
 
     # ----------------------------------------------------------------------
-    # A. Many possible contacts (slide 9, rows 1-2)
+    # A. Many possible contacts (slide 16, first two cards)
     # ----------------------------------------------------------------------
     print("\n=== A. Contacts: full model vs MJX-ready model ===")
     models = {"Playground MJX Go1 (feet only)": load_go1_mjx()}
@@ -104,8 +104,8 @@ def main():
     m, mx, dx, bx = first["mjx"]
 
     # ----------------------------------------------------------------------
-    # B. Compile time, and recompiling on a new shape (slide 9 row 5,
-    #    slide 18 row 1)
+    # B. Compile time, and recompiling on a new shape (slide 16, third card,
+    #    slide 34, first card)
     # ----------------------------------------------------------------------
     print("\n=== B. Compile once; a new shape compiles again ===")
     step_b = jax.jit(jax.vmap(mjx.step, in_axes=(None, 0)))
@@ -120,7 +120,7 @@ def main():
     print("Keep shapes fixed: same batch size, same number of contacts.")
 
     # ----------------------------------------------------------------------
-    # C. Copying to the CPU every step (slide 18 row 2)
+    # C. Copying to the CPU every step (slide 34, second card)
     # ----------------------------------------------------------------------
     print("\n=== C. Copy to host every step vs once ===")
     n = 300
@@ -142,7 +142,7 @@ def main():
     print("Log every few hundred steps, or accumulate statistics on device.")
 
     # ----------------------------------------------------------------------
-    # D. Unstable worlds: detect and reset (slide 18 row 3)
+    # D. Unstable worlds: detect and reset (slide 34, third card)
     # ----------------------------------------------------------------------
     print("\n=== D. One exploding world ===")
     # Give world 0 an absurd velocity so it blows up.
@@ -178,7 +178,7 @@ def main():
           "\n  only tests for a fall.)")
 
     # ----------------------------------------------------------------------
-    # E. Memory: per world, times the batch (slide 18 row 4)
+    # E. Memory: per world, times the batch (slide 34, fourth card)
     # ----------------------------------------------------------------------
     print("\n=== E. Device memory for the state ===")
     for name, mm in models.items():

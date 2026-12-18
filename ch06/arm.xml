@@ -1,14 +1,14 @@
-<!-- Lecture 6: a simple 7-joint arm for the reaching task (slide 10).
+<!-- Lecture 6: a simple 7-joint arm for the reaching task (slide 16).
 
   The joint layout follows a Panda-like arm (z, y, z, y, z, y, z axes), but the
   links are plain capsules so the model is self-contained and fast to simulate.
   Each joint has a position actuator: the policy outputs target joint angles,
-  as in the "Action" row of slide 3.
+  as in the "Action" row of slide 5.
 
   The gains are deliberately soft (kp = 150 N m/rad at the big joints), so
   gravity makes the arm sag a little below its targets. A policy has to learn
   to aim slightly high, and that is exactly what changes when the masses or
-  motor strengths are randomized (slides 15-17).
+  motor strengths are randomized (slides 21-23).
 
   Contacts are off for the arm (contype = conaffinity = 0): reaching does not
   need them, and the simulation is faster without them.
@@ -26,14 +26,19 @@
     </default>
   </default>
 
+  <!-- Visual settings only (the same look as the Lecture 5 scenes): they do
+       not change the physics, so policies trained before still apply. -->
   <visual>
-    <global offwidth="640" offheight="480"/>
+    <global offwidth="1280" offheight="720"/>
+    <headlight ambient="0.35 0.35 0.35" diffuse="0.55 0.55 0.55" specular="0 0 0"/>
+    <rgba haze="0.15 0.25 0.35 1"/>
   </visual>
 
   <asset>
-    <texture name="grid" type="2d" builtin="checker" rgb1="0.2 0.3 0.4" rgb2="0.15 0.2 0.3"
-             width="512" height="512"/>
-    <material name="grid" texture="grid" texrepeat="8 8" reflectance="0.1"/>
+    <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0" width="512" height="3072"/>
+    <texture name="grid" type="2d" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3"
+             markrgb="0.8 0.8 0.8" width="300" height="300"/>
+    <material name="grid" texture="grid" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
   </asset>
 
   <worldbody>

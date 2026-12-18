@@ -1,6 +1,6 @@
-"""Lecture 8, slide 16: controlling the robot and running in parallel.
+"""Lecture 8, slide 29: controlling the robot and running in parallel.
 
-The slide-16 pattern with Genesis 1.5.1: build many copies of the scene,
+The slide-29 pattern with Genesis 1.5.1: build many copies of the scene,
 set PD gains per joint, and send batched position targets every step.
 
   1. scene.build(n_envs=256)       256 Panda arms on the GPU
@@ -71,7 +71,7 @@ def main():
 
     kwargs = {}
     if args.with_cube:
-        # MPM needs a smaller step (slide 14's 4 ms x 10 substeps).
+        # MPM needs a smaller step (slide 26's 4 ms x 10 substeps).
         kwargs["mpm_options"] = gs.options.MPMOptions(
             lower_bound=(-0.2, -0.5, -0.1), upper_bound=(1.0, 0.5, 1.0))
     # Copy i of the first row sits at y = 1.2 i (center_envs_at_origin=False);
@@ -158,7 +158,7 @@ def main():
         return float((err2[:7].mean() / count).sqrt()) * 180 / math.pi, wall, q
 
     sim_time = args.steps * dt
-    print(f"\n=== control_dofs_position (slide 16), {args.steps} steps ===")
+    print(f"\n=== control_dofs_position (slide 29), {args.steps} steps ===")
     rms, wall, q = run(False, OUT / "07_genesis_parallel.mp4")
     print(f"q shape {tuple(q.shape)}, device {q.device}")
     print(f"{args.steps} steps x {n} envs in {wall:.1f} s: "

@@ -1,22 +1,22 @@
-"""Lecture 8, slide 10: cables as a one-dimensional flex.
+"""Lecture 8, slide 19: cables as a one-dimensional flex.
 
-The model in cable.xml is the slide-10 cable: 41 points 2.5 cm apart (1 m),
+The model in cable.xml is the first version of the slide-19 cable: 41 points 2.5 cm apart (1 m),
 young = 1e7 Pa, pinned at point 0.
 
-  1. The slide's cable     what it compiles to, and a surprise: it stretches
+  1. The first-version cable     what it compiles to, and a surprise: it stretches
   2. The fix               add <edge equality="true"/> for stretching
   3. Bending stiffness     clamp one end and compare the sag with beam theory
                            for four values of young (video with four cables)
 
 After the terminal output the MuJoCo viewer opens with all of it at once:
-  red, far side    the slide's cable (pin 0, no edge equality), simulated
+  red, far side    the first-version cable (pin 0, no edge equality), simulated
                    as a separate world and drawn by hand: it stretches as it
                    falls and flies apart when it hits the floor
   blue, near side  the same cable + edge equality: a 1 m pendulum
   middle           four clamped cables, young 1e7 ... 1e10 (part 3)
 A panel shows the length and stretch of both pendulum cables and the tip
 sag of the clamped ones against beam theory; live plots show the length
-of both cables (the slide's grows without bound) and the stretch of the
+of both cables (the first version's grows without bound) and the stretch of the
 fixed one. Space pauses, Right arrow steps one frame while paused,
 Backspace starts again.
 
@@ -109,10 +109,10 @@ def main():
     args = parser.parse_args()
 
     # ----------------------------------------------------------------------
-    # 1. The slide's cable
+    # 1. The first-version cable
     # ----------------------------------------------------------------------
     m = mujoco.MjModel.from_xml_path(str(HERE / "cable.xml"))
-    print("=== 1. The slide-10 cable as written ===")
+    print("=== 1. The first-version slide-19 cable, as written ===")
     print(f"points {m.nflexvert}, bodies {m.nbody}, joints {m.njnt}, "
           f"nq {m.nq}, nv {m.nv}")
     print("  = 40 free points x 3 slide joints + 40 twist hinges (one per edge);")
@@ -176,7 +176,7 @@ def main():
 
 
 # ==========================================================================
-# Viewer: the slide's cable, the fixed cable and the clamped cables together
+# Viewer: the first-version cable, the fixed cable and the clamped cables together
 # ==========================================================================
 T_VIEW = 8.0                 # simulated seconds shown in the viewer
 STEPS_PER_FRAME = 8          # 16 ms of simulation per drawn frame
@@ -202,7 +202,7 @@ def show_viewer(youngs, speed):
     m = mujoco.MjModel.from_xml_string(viewer_xml(youngs))
     d = mujoco.MjData(m)
     fixed = m.nflex - 1
-    # The slide's cable is a separate world (its own model and data). Flex
+    # The first-version cable is a separate world (its own model and data). Flex
     # objects of a second world are not drawn by mjv_addGeoms in the viewer,
     # and its flying points would hit the other cables, so we draw its 41
     # points by hand as capsules, shifted to y = Y_SLIDE.
@@ -215,10 +215,10 @@ def show_viewer(youngs, speed):
     theory = [q * (L - SPACING)**4 / (8 * E * I) for E in youngs]
 
     red, blue = vh.COLORS[0], vh.COLORS[1]
-    # Length: the y axis grows with the slide's cable (to kilometres).
+    # Length: the y axis grows with the first-version cable (to kilometres).
     fig_len = vh.make_figure("cable length [m]  (rest 1 m)", "time [s]",
                              [0, T_VIEW], [0, 2],
-                             [("slide's cable", red), ("with edge equality", blue)],
+                             [("first-version cable", red), ("with edge equality", blue)],
                              extend=True, xformat="%.0f", yformat="%.0f",
                              grid=(5, 4))
     fig_fix = vh.make_figure("with edge equality: stretch [%]", "time [s]",
@@ -257,7 +257,7 @@ def show_viewer(youngs, speed):
     def panel():
         len_s = cable_length(d_s)
         len_f = cable_length(d, m.flex_vertadr[fixed])
-        labels = [f"t = {d.time:.2f} s", "slide's cable (red)",
+        labels = [f"t = {d.time:.2f} s", "first-version cable (red)",
                   "with edge equality (blue)", "", "clamped, young"]
         values = ["length      stretch",
                   f"{len_s:9.3f} m  {100 * (len_s - 1):+10.1f} %",

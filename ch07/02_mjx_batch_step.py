@@ -1,23 +1,23 @@
-"""Lecture 7, slides 4, 7-8: stepping a batch of Go1 robots with MJX.
+"""Lecture 7, slides 7, 13-14: stepping a batch of Go1 robots with MJX.
 
-The three moves of slide 8:
+The three moves of slide 14:
   1. put the model and one state on the device  (mjx.put_model / put_data)
   2. make a batch of slightly different states  (vmap over random keys)
   3. jit a vmapped step                          (jit(vmap(mjx.step)))
-then a check against CPU MuJoCo (slide 4: float32 vs float64).
+then a check against CPU MuJoCo (slide 7: float32 vs float64).
 
 Platform: on native Windows JAX has no CUDA support, so 'the device' here is
 the CPU and the default batch is small (64). On Linux or WSL2 with
 `pip install "jax[cuda12]"` (or jax[cuda13]) the same code runs on the GPU;
-use --batch 4096 as on the slide.
+use --batch 4096 there.
 
-Model: the slide's "go1/scene.xml" is illustrative. By default this script
+Model: the first version of slide 14 loaded "go1/scene.xml". This script
 uses MuJoCo Playground's MJX-ready Go1 (feet-only collisions). --full uses
 the Menagerie Go1 scene.xml, which works but is about 1,000x slower in MJX
 (see 03_mjx_slowdowns.py).
 
 --impl warp selects MJX's Warp implementation through the same JAX interface
-(slides 7 and 10). It works here too: with CPU-only JAX, Warp runs its CPU
+(slides 13 and 19). It works here too: with CPU-only JAX, Warp runs its CPU
 kernels; with GPU JAX on Linux it runs CUDA kernels.
 
 After the terminal output a MuJoCo viewer shows the batch live: the same
@@ -63,11 +63,11 @@ def main():
     print(f"JAX devices: {jax.devices()}")
 
     # ----------------------------------------------------------------------
-    # 1. Model and one state on the device (slide 8, first block)
+    # 1. Model and one state on the device (slide 14, first block)
     # ----------------------------------------------------------------------
     m = load_go1_full() if args.full else load_go1_mjx()  # CPU, as usual
     d = mujoco.MjData(m)
-    # The slide starts from MjData(m), i.e. qpos0 (straight legs). We start
+    # The first version of slide 14 started from MjData(m), i.e. qpos0 (straight legs). We start
     # from the 'home' standing pose instead, so the robots stand still and
     # the CPU/MJX comparison below is meaningful. ctrl holds that pose.
     mujoco.mj_resetDataKeyframe(m, d, m.key("home").id)
@@ -96,10 +96,10 @@ def main():
     dx = mjx.put_data(m, d, impl=args.impl, **extra)
     print(f"Model nq = {m.nq}, nv = {m.nv}, nu = {m.nu}, impl = {mx.impl}")
     print(f"dx.qpos: dtype {dx.qpos.dtype}, device {dx.qpos.device} "
-          "(float32: slide 4)")
+          "(float32: slide 7)")
 
     # ----------------------------------------------------------------------
-    # 2. A batch of slightly different states (slide 8, second block)
+    # 2. A batch of slightly different states (slide 14, second block)
     # ----------------------------------------------------------------------
     keys = jax.random.split(jax.random.PRNGKey(0), args.batch)
     batch = jax.vmap(lambda k: dx.replace(
@@ -109,7 +109,7 @@ def main():
     print(f"Batched qpos shape: {batch.qpos.shape}  (batch, nq)")
 
     # ----------------------------------------------------------------------
-    # 3. jit a vmapped step (slide 8, third block)
+    # 3. jit a vmapped step (slide 14, third block)
     # ----------------------------------------------------------------------
     step = jax.jit(jax.vmap(mjx.step, in_axes=(None, 0)))  # model shared,
     #                                                         data batched
@@ -128,7 +128,7 @@ def main():
     print(f"Next {args.steps - 1} calls: {t_run:.2f} s -> "
           f"{n / t_run:,.0f} robot-steps/s on {jax.devices()[0].platform}")
 
-    # Copy to the host (NumPy) once at the end, not every step (slide 18).
+    # Copy to the host (NumPy) once at the end, not every step (slide 34).
     z = np.asarray(batch.qpos[:, 2])
     print(f"After {args.steps} steps ({args.steps * m.opt.timestep:.1f} s "
           f"simulated): torso height min/mean/max = "
@@ -136,7 +136,7 @@ def main():
           f"NaN worlds: {int(np.isnan(z).sum())}")
 
     # ----------------------------------------------------------------------
-    # 4. Same start state on CPU MuJoCo (float64), world 0 (slide 4)
+    # 4. Same start state on CPU MuJoCo (float64), world 0 (slide 7)
     # ----------------------------------------------------------------------
     d_cpu = mujoco.MjData(m)
     mujoco.mj_resetDataKeyframe(m, d_cpu, m.key("home").id)
@@ -223,7 +223,7 @@ def show_viewer(m, mx, dx, step, keys, args):
                 for _ in range(n):
                     mujoco.mj_step(m, cpu)
                 n_steps += n
-            # ONE host copy per frame, only of the robots we draw (slide 18)
+            # ONE host copy per frame, only of the robots we draw (slide 34)
             q = np.asarray(batch.qpos[:n_show])
             z_all = np.asarray(batch.qpos[:, 2])
             diff = np.abs(q[0] - cpu.qpos).max()

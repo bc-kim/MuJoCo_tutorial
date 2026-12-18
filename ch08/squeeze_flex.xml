@@ -1,6 +1,6 @@
 <mujoco model="squeeze_flex">
-  <!-- Lecture 8, slide 18: an 8 cm soft cube squeezed by a parallel gripper.
-       Material as on slide 6 (young 5e4 Pa, poisson 0.3), density 500 kg/m^3.
+  <!-- Lecture 8, slide 32: an 8 cm soft cube squeezed by a parallel gripper.
+       Material as on slide 9 (young 5e4 Pa, poisson 0.3), density 500 kg/m^3.
        The same pads are in squeeze_gripper.xml, which Genesis loads. -->
   <option integrator="discrete" timestep="0.002"/>
 

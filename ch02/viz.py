@@ -19,6 +19,7 @@ Two rules that are easy to get wrong:
     (vp.left, vp.bottom), which moves when a side UI panel is open.
 """
 
+import threading
 import time
 
 import mujoco
@@ -199,3 +200,111 @@ def pace(frame_start: float, frame_dt: float):
     remaining = frame_dt - (time.perf_counter() - frame_start)
     if remaining > 0:
         time.sleep(remaining)
+
+
+# ==========================================================================
+# Videos for the slides (no window needed: run with MUJOCO_GL=egl on servers)
+# ==========================================================================
+def studio(spec: mujoco.MjSpec):
+    """A light gradient sky and a 1280 x 720 offscreen buffer for videos."""
+    spec.add_texture(name="video_sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX,
+                     builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
+                     rgb1=[1, 1, 1], rgb2=[0.82, 0.86, 0.9], width=256, height=1536)
+    spec.visual.global_.offwidth, spec.visual.global_.offheight = 1280, 720
+    spec.visual.headlight.ambient = [0.35, 0.35, 0.35]   # brighter than the default 0.1 / 0.4
+    spec.visual.headlight.diffuse = [0.55, 0.55, 0.55]
+
+
+def project(scn, p, width, height):
+    """Pixel position (u, v) of the 3D point p in the last rendered scene."""
+    c0, c1 = scn.camera[0], scn.camera[1]                # left and right eye
+    pos = (np.asarray(c0.pos) + np.asarray(c1.pos)) / 2
+    fwd, up = np.asarray(c0.forward), np.asarray(c0.up)
+    right = np.cross(fwd, up)
+    v = np.asarray(p, float) - pos
+    z = v @ fwd
+    x, y = (v @ right) * c0.frustum_near / z, (v @ up) * c0.frustum_near / z
+    half_h = (c0.frustum_top - c0.frustum_bottom) / 2
+    half_w = c0.frustum_width or half_h * width / height  # 0 means: from the aspect ratio
+    u = (x - c0.frustum_center + half_w) / (2 * half_w) * width
+    vv = (c0.frustum_top - y) / (2 * half_h) * height
+    return u, vv
+
+
+def font(size, bold=False):
+    """DejaVu Sans from matplotlib, so no system fonts are needed."""
+    import matplotlib
+    from pathlib import Path
+    from PIL import ImageFont
+    name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+    return ImageFont.truetype(str(Path(matplotlib.get_data_path()) / "fonts/ttf" / name), size)
+
+
+def record(m, d, advance, seconds, cam, path, decorate=None, overlay=None, opt=None,
+           fps=30, size=(1280, 720), hold=1.0):
+    """Render a video: advance(t) steps the simulation to time t, decorate(scn)
+    adds markers, overlay(draw, scn) writes text with PIL. Saves an MP4."""
+    import mediapy
+    from PIL import Image, ImageDraw
+    frames = []
+    with mujoco.Renderer(m, size[1], size[0]) as r:
+        for k in range(int(round(seconds * fps)) + 1):
+            advance(k / fps)
+            if opt is None:
+                r.update_scene(d, cam)
+            else:
+                r.update_scene(d, cam, scene_option=opt)
+            if decorate is not None:
+                decorate(r.scene)
+            img = Image.fromarray(r.render())
+            if overlay is not None:
+                overlay(ImageDraw.Draw(img), r.scene)
+            frames.append(np.asarray(img))
+    frames += [frames[-1]] * int(hold * fps)
+    import shutil
+    if shutil.which("ffmpeg") is None:  # no ffmpeg on PATH: use the copy from pip (imageio-ffmpeg)
+        import imageio_ffmpeg
+        mediapy.set_ffmpeg(imageio_ffmpeg.get_ffmpeg_exe())
+    mediapy.write_video(path, frames, fps=fps)
+    print(f"Saved {path} ({len(frames)} frames at {fps} Hz)")
+
+
+def text(draw, xy, s, fnt, fill=(30, 30, 30), anchor="la", box=True):
+    """Text with a white box behind it, so it stays readable over the scene."""
+    if box:
+        x0, y0, x1, y1 = draw.textbbox(xy, s, font=fnt, anchor=anchor)
+        draw.rounded_rectangle((x0 - 6, y0 - 4, x1 + 6, y1 + 4), radius=6, fill=(255, 255, 255))
+    draw.text(xy, s, font=fnt, fill=fill, anchor=anchor)
+
+
+# --------------------------------------------------------------------------
+# Closing the window: let it finish before the script goes on or exits
+# --------------------------------------------------------------------------
+def _close_waits_for_window():
+    """Make viewer.close() (also run at the end of `with launch_passive(...)`)
+    wait until the window has really gone. The window lives on a background
+    thread that is still tearing itself down when the loop ends; a script
+    that exits meanwhile races with it (glfw.terminate at exit), and the
+    process crashes, so Windows takes a few seconds to close it."""
+    try:
+        import mujoco.viewer as mv
+    except Exception:          # no display libraries: no viewer to fix
+        return
+    if getattr(mv.Handle.close, "waits_for_window", False):
+        return                 # another helper module did it already
+    close = mv.Handle.close
+
+    def close_and_wait(self, timeout=5.0):
+        close(self)
+        me = threading.current_thread()
+        if getattr(me, "_target", None) is mv._launch_internal:
+            return             # called from the window thread (key callback)
+        end = time.perf_counter() + timeout
+        while self._sim() is not None and time.perf_counter() < end:
+            time.sleep(0.005)
+
+    close_and_wait.waits_for_window = True
+    mv.Handle.close = close_and_wait
+
+
+_close_waits_for_window()

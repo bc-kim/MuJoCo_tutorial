@@ -20,7 +20,9 @@ Two rules learned the hard way (see Lecture 1):
   - figure rectangles are offset by the viewport origin (vp.left, vp.bottom).
 """
 
+import threading
 import time
+from pathlib import Path
 
 import mujoco
 import numpy as np
@@ -421,3 +423,116 @@ def run_viewer(m, d, *, advance, reset, single=None, draw=None, panels=None,
             if remaining > 0:
                 time.sleep(remaining)
 
+
+
+# --------------------------------------------------------------------------
+# Videos for the slides (no window: run with MUJOCO_GL=egl on servers)
+# --------------------------------------------------------------------------
+def studio(spec):
+    """A light gradient sky and a 1280 x 720 offscreen buffer, for videos."""
+    spec.add_texture(name="video_sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX,
+                     builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
+                     rgb1=[1, 1, 1], rgb2=[0.82, 0.86, 0.9], width=256, height=1536)
+    spec.visual.global_.offwidth, spec.visual.global_.offheight = 1280, 720
+    spec.visual.headlight.ambient = [0.35, 0.35, 0.35]
+    spec.visual.headlight.diffuse = [0.55, 0.55, 0.55]
+
+
+def lanes_video(path, lanes, seconds, fps=30, footer="", grid=False):
+    """Variants side by side in one 1280 x 720 video.
+
+    lanes: list of dicts with
+      title       text above the lane
+      m, d        the lane's model (built with studio()) and data
+      advance(t)  step the lane's simulation to time t
+      value()     text under the lane, updated every frame
+      cam         an MjvCamera
+      decorate(scn)  optional markers
+    grid=True puts four lanes in a 2 x 2 grid of 640 x 360 tiles (for motion
+    that needs a wide view), with the texts on the tiles.
+    """
+    import matplotlib
+    import mediapy
+    from PIL import Image, ImageDraw, ImageFont
+
+    fonts = Path(matplotlib.get_data_path()) / "fonts/ttf"
+    big = ImageFont.truetype(str(fonts / "DejaVuSans-Bold.ttf"), 26)
+    mid = ImageFont.truetype(str(fonts / "DejaVuSans.ttf"), 24)
+    small = ImageFont.truetype(str(fonts / "DejaVuSans.ttf"), 20)
+
+    def boxed(draw, xy, text, font, fill, anchor="la"):
+        x0, y0, x1, y1 = draw.textbbox(xy, text, font=font, anchor=anchor)
+        draw.rounded_rectangle((x0 - 6, y0 - 4, x1 + 6, y1 + 4), radius=6, fill=(255, 255, 255))
+        draw.text(xy, text, font=font, fill=fill, anchor=anchor)
+
+    n = len(lanes)
+    w = 640 if grid else 1280 // n
+    h = 360 if grid else 572
+    renderers = [mujoco.Renderer(ln["m"], h - (4 if grid else 0), w - (4 if grid else 6)) for ln in lanes]
+    frames = []
+    for k in range(int(round(seconds * fps)) + 1):
+        canvas = Image.new("RGB", (1280, 720), (255, 255, 255))
+        draw = ImageDraw.Draw(canvas)
+        for i, (ln, r) in enumerate(zip(lanes, renderers)):
+            ln["advance"](k / fps)
+            r.update_scene(ln["d"], ln["cam"])
+            if ln.get("decorate"):
+                ln["decorate"](r.scene)
+            if grid:
+                x0, y0 = (i % 2) * 640 + 2, (i // 2) * 360 + 2
+                canvas.paste(Image.fromarray(r.render()), (x0, y0))
+                boxed(draw, (x0 + 14, y0 + 12), ln["title"], big, (40, 40, 40))
+                boxed(draw, (x0 + 14, y0 + 342), ln["value"](), mid, (46, 78, 63), anchor="ls")
+            else:
+                canvas.paste(Image.fromarray(r.render()), (i * w + 3, 62))
+                draw.text((i * w + w // 2, 18), ln["title"], font=big, fill=(40, 40, 40), anchor="mt")
+                draw.text((i * w + w // 2, 646), ln["value"](), font=mid, fill=(46, 78, 63), anchor="mt")
+        if grid:
+            boxed(draw, (1266, 14), f"t = {k / fps:.2f} s   {footer}", small, (90, 90, 90), anchor="ra")
+        else:
+            draw.text((24, 712), f"t = {k / fps:.2f} s   {footer}", font=small, fill=(90, 90, 90),
+                      anchor="lb")
+        frames.append(np.asarray(canvas))
+    for r in renderers:
+        r.close()
+    frames += [frames[-1]] * fps
+    Path(path).parent.mkdir(exist_ok=True)
+    import shutil
+    if shutil.which("ffmpeg") is None:  # no ffmpeg on PATH: use the copy from pip (imageio-ffmpeg)
+        import imageio_ffmpeg
+        mediapy.set_ffmpeg(imageio_ffmpeg.get_ffmpeg_exe())
+    mediapy.write_video(path, frames, fps=fps)
+    print(f"Saved {path} ({len(frames)} frames at {fps} Hz)")
+
+
+# --------------------------------------------------------------------------
+# Closing the window: let it finish before the script goes on or exits
+# --------------------------------------------------------------------------
+def _close_waits_for_window():
+    """Make viewer.close() (also run at the end of `with launch_passive(...)`)
+    wait until the window has really gone. The window lives on a background
+    thread that is still tearing itself down when the loop ends; a script
+    that exits meanwhile races with it (glfw.terminate at exit), and the
+    process crashes, so Windows takes a few seconds to close it."""
+    try:
+        import mujoco.viewer as mv
+    except Exception:          # no display libraries: no viewer to fix
+        return
+    if getattr(mv.Handle.close, "waits_for_window", False):
+        return                 # another helper module did it already
+    close = mv.Handle.close
+
+    def close_and_wait(self, timeout=5.0):
+        close(self)
+        me = threading.current_thread()
+        if getattr(me, "_target", None) is mv._launch_internal:
+            return             # called from the window thread (key callback)
+        end = time.perf_counter() + timeout
+        while self._sim() is not None and time.perf_counter() < end:
+            time.sleep(0.005)
+
+    close_and_wait.waits_for_window = True
+    mv.Handle.close = close_and_wait
+
+
+_close_waits_for_window()

@@ -1,7 +1,7 @@
-"""Lecture 7, slides 13 and 20 (step 2): a MuJoCo Playground environment.
+"""Lecture 7, slides 24 and 37 (step 2): a MuJoCo Playground environment.
 
   1. List the registry and load Go1JoystickFlatTerrain with its default
-     config (the slide-13 code).
+     config (the slide-24 code).
   2. jit the environment's reset and step, roll out one robot with a
      policy, and render a video.
   3. vmap the same reset/step over a batch of robots: this is exactly what
@@ -77,7 +77,7 @@ def main():
     print(f"JAX devices: {jax.devices()}")
 
     # ----------------------------------------------------------------------
-    # 1. The registry and the slide-13 code
+    # 1. The registry and the slide-24 code
     # ----------------------------------------------------------------------
     print(f"Playground registry: {len(registry.ALL_ENVS)} environments, e.g. "
           f"{', '.join(registry.ALL_ENVS[25:33])}, ...")

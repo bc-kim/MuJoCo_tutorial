@@ -1,4 +1,4 @@
-"""Lecture 4, slide 21: common mistakes when adding control.
+"""Lecture 4, slide 39: common mistakes when adding control.
 
 Three of the six rows are shown here; the others have their own scripts:
 
@@ -53,7 +53,7 @@ for u in [0.5, 1.0, 2.0, 10.0]:
     print(f"wrote {u:5.1f} -> d.ctrl = {d.ctrl[0]:5.1f}, "
           f"actuator_force = {d.actuator_force[0]:4.1f}, "
           f"joint torque = {d.qfrc_actuator[0]:6.1f} N*m")
-# NOTE: the slide says "Print d.ctrl after the step". In MuJoCo 4.1 d.ctrl is
+# As the slide says: check d.actuator_force, not d.ctrl. In MuJoCo 4.1 d.ctrl is
 # NOT clamped in place (it still shows what you wrote); the clamping happens
 # inside the force computation. Print d.actuator_force instead, or check
 # your command against m.actuator_ctrlrange yourself:

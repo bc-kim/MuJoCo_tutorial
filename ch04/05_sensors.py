@@ -1,6 +1,6 @@
-"""Lecture 4, slides 9-10: what a simulated robot can measure.
+"""Lecture 4, slides 16-17: what a simulated robot can measure.
 
-Loads sensors.xml (one of every sensor on slide 9), lets it settle, and
+Loads sensors.xml (one of every sensor on slide 16), lets it settle, and
   1. reads every sensor and checks the reading against physics,
   2. reads the same values by name and by slicing d.sensordata,
   3. shows that the noise attribute is stored but NOT applied,
@@ -71,7 +71,7 @@ print(f"rangefinder = {d.sensor('dist').data[0]:.4f} m, site height "
       f"{d.site('range').xpos[2]:.4f} m above the floor")
 
 # --------------------------------------------------------------------------
-# 2. Two ways to read: named access, or slicing the packed vector (slide 10)
+# 2. Two ways to read: named access, or slicing the packed vector (slide 17)
 # --------------------------------------------------------------------------
 print("\n=== 2. Named access vs slicing d.sensordata ===")
 mujoco.mj_step(m, d)
@@ -96,7 +96,7 @@ for _ in range(200):
     mujoco.mj_step(m, d)
     # mj_step computes sensors at the start of the step, then integrates.
     # So after the step, sensordata belongs to the state BEFORE the step
-    # (slide 12 notes): compare with q_before, not with the new d.qpos.
+    # (slide 23 notes): compare with q_before, not with the new d.qpos.
     readings.append(d.sensor("q1").data[0] - q_before)
 print(f"sensor - true joint angle over 200 steps: std = {np.std(readings):.2e}, "
       f"max |diff| = {np.max(np.abs(readings)):.2e}  -> exact, no noise added")

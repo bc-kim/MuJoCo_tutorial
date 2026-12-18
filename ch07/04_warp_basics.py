@@ -1,11 +1,11 @@
-"""Lecture 7, slides 10-11: using MuJoCo Warp from Python.
+"""Lecture 7, slides 19-20: using MuJoCo Warp from Python.
 
-The same three moves as MJX (slide 8), but the data is changed in place:
+The same three moves as MJX (slide 14), but the data is changed in place:
   m = mjw.put_model(mjm)                    model on the GPU
   d = mjw.put_data(mjm, mjd, nworld=4096)   4,096 worlds
   mjw.step(m, d)                            all worlds advance together
 
-Then, from the speaker notes and the slide-10 table:
+Then, from the speaker notes and the slide-19 cards:
   - capture the step in a CUDA graph to remove launch overhead
   - give every world its own initial state, read results back with .numpy()
   - float32: compare one world with CPU MuJoCo (float64)
@@ -14,7 +14,7 @@ MuJoCo Warp runs on the GPU on this Windows machine (warp-lang has CUDA
 wheels for Windows), unlike JAX/MJX. It needs an NVIDIA GPU; without one,
 Warp falls back to its CPU device and this script is slow.
 
-Model: the slide's "humanoid.xml" is MuJoCo's model/humanoid/humanoid.xml.
+Model: HUMANOID on slide 20 is MuJoCo's model/humanoid/humanoid.xml.
 The mujoco-warp package ships a copy in its test_data folder; we use that.
 
 After the terminal output a MuJoCo viewer shows the parallel worlds live:
@@ -60,7 +60,7 @@ def main():
           f"({wp.get_device().name})")
 
     # ----------------------------------------------------------------------
-    # 1. The slide's code (slide 11)
+    # 1. The slide's code (slide 20)
     # ----------------------------------------------------------------------
     mjm = mujoco.MjModel.from_xml_path(str(HUMANOID))
     mjd = mujoco.MjData(mjm)
@@ -99,7 +99,7 @@ def main():
 
     # ----------------------------------------------------------------------
     # 2. CUDA graph: record the step's ~100 kernel launches once, then replay
-    #    them with a single call (speaker notes, slide 11)
+    #    them with a single call (speaker notes, slide 20)
     # ----------------------------------------------------------------------
     if wp.get_device().is_cuda:
         with wp.ScopedCapture() as capture:
@@ -135,7 +135,7 @@ def main():
           f"{int(np.isnan(q).any(axis=1).sum())}")
 
     # ----------------------------------------------------------------------
-    # 4. float32 on the GPU vs float64 on the CPU (slide 10 table)
+    # 4. float32 on the GPU vs float64 on the CPU (slide 19)
     # ----------------------------------------------------------------------
     mjd_cpu = mujoco.MjData(mjm)
     mjd_cpu.qpos[:] = qpos0[0]

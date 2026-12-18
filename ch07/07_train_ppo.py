@@ -1,6 +1,6 @@
-"""Lecture 7, slides 14 and 20 (step 1): training Go1 joystick with PPO.
+"""Lecture 7, slides 26 and 37 (step 1): training Go1 joystick with PPO.
 
-Everything stays on the device (slide 14): MJX/Warp physics for thousands of
+Everything stays on the device (slide 26): MJX/Warp physics for thousands of
 environments, the policy network and the PPO update, all inside one
 jit-compiled program (Brax's JAX PPO, as used by MuJoCo Playground).
 
@@ -89,7 +89,7 @@ def main():
               "use --smoke here, or Linux/WSL2 with CUDA JAX.")
 
     # ----------------------------------------------------------------------
-    # Environment and its tuned PPO settings (slide 13: Playground ships both)
+    # Environment and its tuned PPO settings (slide 24: Playground ships both)
     # ----------------------------------------------------------------------
     env_cfg = registry.get_default_config(args.env)
     ppo_cfg = locomotion_params.brax_ppo_config(args.env)

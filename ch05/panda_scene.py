@@ -1,9 +1,9 @@
 """Shared helpers for the Lecture 5 scripts.
 
   load_model()       Menagerie Panda + box + goal marker, with grasp settings
-  solve_ik()         slide 6: position-only damped least-squares IK
-  solve_ik_pose()    slide 8: position + orientation (6-D) IK
-  interpolate()      slide 12: straight line in joint space
+  solve_ik()         slide 12: position-only damped least-squares IK
+  solve_ik_pose()    slide 15: position + orientation (6-D) IK
+  interpolate()      slide 22: straight line in joint space
   finger_forces()    normal contact force between each finger and the object
   video tools        make_camera(), save_video()
 
@@ -41,7 +41,7 @@ def load_model(xml="pick_place_scene.xml", *, cone="elliptic", impratio=10.0,
                pad_condim=4, pad_friction=1.0, timestep=None, edit=None):
     """Load a scene XML from this folder and return the compiled MjModel.
 
-    The keyword arguments are the grasp settings of slide 10. MjSpec lets us
+    The keyword arguments are the grasp settings of slide 18. MjSpec lets us
     change geoms that are defined inside the Menagerie file.
     """
     text = (HERE / xml).read_text().replace("PANDA_DIR", PANDA_DIR.as_posix())
@@ -53,7 +53,7 @@ def load_model(xml="pick_place_scene.xml", *, cone="elliptic", impratio=10.0,
                                size=[0.006] * 3, rgba=[1, 1, 0, 0.6],
                                group=4)
 
-    # Fingertip pads are the small box geoms on each finger (slide 10:
+    # Fingertip pads are the small box geoms on each finger (slide 18:
     # "flat pads give stable contact patches"). Set condim and friction.
     for finger in ("left_finger", "right_finger"):
         for g in spec.body(finger).geoms:
@@ -90,7 +90,7 @@ def _arm_limits(m):
 
 
 def solve_ik(m, d, target, ee, lam=0.05, iters=200, tol=1e-4):
-    """Slide 6: position-only IK by damped least squares, on MjData d.
+    """Slide 12: position-only IK by damped least squares, on MjData d.
 
     Changed from the slide (MuJoCo 4.1, Panda + box scene):
     the slide clips ALL of qpos with m.jnt_range. With a free-joint object in
@@ -113,7 +113,7 @@ def solve_ik(m, d, target, ee, lam=0.05, iters=200, tol=1e-4):
 
 
 def orientation_error(m, d, ee, q_target):
-    """Slide 8: rotation still needed to reach q_target, as axis * angle."""
+    """Slide 15: rotation still needed to reach q_target, as axis * angle."""
     q_cur, q_inv, q_err, w = np.zeros(4), np.zeros(4), np.zeros(4), np.zeros(3)
     mujoco.mju_mat2Quat(q_cur, d.site_xmat[ee])     # current orientation
     mujoco.mju_negQuat(q_inv, q_cur)
@@ -124,11 +124,10 @@ def orientation_error(m, d, ee, q_target):
 
 def solve_ik_pose(m, d, target_pos, target_quat, ee, lam=0.05, iters=200,
                   tol=1e-4, rot_weight=0.5, max_step=0.2):
-    """Slide 8: IK on position AND orientation (6 rows instead of 3).
+    """Slide 15: IK on position AND orientation (6 rows instead of 3).
 
     rot_weight scales the orientation rows: 0.5 means an error of 1 rad counts
-    like 0.5 m. max_step caps the joint step (slide 7, "cap the size of each
-    dq"). Returns (qpos copy, final position error [m], final angle error [rad]).
+    like 0.5 m. max_step caps the joint step (slide 13, "Step cap"). Returns (qpos copy, final position error [m], final angle error [rad]).
     """
     idx, lo, hi = _arm_limits(m)
     jacp, jacr = np.zeros((3, m.nv)), np.zeros((3, m.nv))
@@ -154,7 +153,7 @@ def solve_ik_pose(m, d, target_pos, target_quat, ee, lam=0.05, iters=200,
 
 
 def interpolate(q0, q1, steps):
-    """Slide 12: `steps` joint vectors on the straight line from q0 to q1.
+    """Slide 22: `steps` joint vectors on the straight line from q0 to q1.
 
     Linear in joint space, as in the speaker notes. The first element is one
     step away from q0 and the last one is exactly q1.

@@ -1,4 +1,4 @@
-<!-- Lecture 3, slides 3-10: a small model in which every force term is non-zero.
+<!-- Lecture 3, slides 6-19: a small model in which every force term is non-zero.
 
      - A planar two-link arm (hinges j1, j2) with motors, a joint spring and
        damper on j1, a joint limit on j2, and an end-effector site "ee".

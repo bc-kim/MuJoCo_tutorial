@@ -1,4 +1,4 @@
-"""Lecture 3, slides 20-21: demo, one scene, three failures.
+"""Lecture 3, slides 43-44: demo, one scene, three failures.
 
 The scene (demo_scene.xml): a stack of three 1 kg boxes on a table, and a
 two-finger gripper squeezing a 0.3 kg cylinder. Each experiment changes ONE
@@ -13,7 +13,7 @@ setting and measures the effect:
                 -> how fast the cylinder creeps out of the grasp
 
 The script first prints every measurement (3 s per setting), and the first
-fixes from the slide-20 table tried on the jittering case. Then the viewer
+fixes from the slide-43 table tried on the jittering case. Then the viewer
 shows one experiment at a time, with ALL its settings side by side in one
 scene (each its own mjModel), contact points and forces, a live plot, and
 the measurement and real-time factor in the panel. Ask the audience to
@@ -52,7 +52,7 @@ VARIANTS = [
     (3, "elliptic cone, impratio 10", dict(cone="elliptic", impratio=10.0)),
 ]
 
-# Slide 20, row "jitters at rest": the first fixes, tried at h = 5 ms.
+# Slide 43, row "jitters at rest": the first fixes, tried at h = 5 ms.
 FIXES = [
     ("no fix (h = 5 ms, solref -30000 -30)", dict(timestep=0.005, solref=STIFF)),
     ("dampratio 1 in direct form (-30000 -346)",
@@ -120,6 +120,66 @@ def run_variant(m, d, ref, exp, label, settings, seconds):
     return summary
 
 
+def demo_video(ref, seconds=3.0, fps=30):
+    """The video on the slide: experiment 1, the stack with stiff contacts at
+    h = 1, 5 and 20 ms side by side, in real time (outputs/three_failures.mp4)."""
+    import matplotlib
+    import mediapy
+    from PIL import Image, ImageDraw, ImageFont
+
+    lanes = []
+    for _, label, settings in [v for v in VARIANTS if v[0] == 1]:
+        spec = mujoco.MjSpec.from_file(XML)
+        spec.add_texture(name="sky", type=mujoco.mjtTexture.mjTEXTURE_SKYBOX,
+                         builtin=mujoco.mjtBuiltin.mjBUILTIN_GRADIENT,
+                         rgb1=[1, 1, 1], rgb2=[0.82, 0.86, 0.9], width=256, height=1536)
+        spec.visual.global_.offwidth, spec.visual.global_.offheight = 1280, 720
+        m = spec.compile()
+        apply(m, ref, settings)
+        d = mujoco.MjData(m)
+        mujoco.mj_resetDataKeyframe(m, d, m.key("grasp").id)
+        mujoco.mj_forward(m, d)
+        lanes.append([label, m, d, 0, mujoco.Renderer(m, 600, 420)])
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = [0, 0, 0.6]
+    cam.distance, cam.azimuth, cam.elevation = 1.25, 90, -8
+    fonts = Path(matplotlib.get_data_path()) / "fonts/ttf"
+    font = ImageFont.truetype(str(fonts / "DejaVuSans-Bold.ttf"), 28)
+    small = ImageFont.truetype(str(fonts / "DejaVuSans.ttf"), 22)
+    verdict = ["still", "jitters", "explodes"]
+    frames = []
+    for k in range(int(round(seconds * fps)) + 1):
+        canvas = Image.new("RGB", (1280, 720), (255, 255, 255))
+        draw = ImageDraw.Draw(canvas)
+        for i, lane in enumerate(lanes):
+            label, m, d, done, r = lane
+            target = int(round(k / fps / m.opt.timestep))
+            while done < target:
+                mujoco.mj_step(m, d)
+                done += 1
+            lane[3] = done
+            r.update_scene(d, cam)
+            canvas.paste(Image.fromarray(r.render()), (i * 430, 80))
+            draw.text((i * 430 + 210, 18), label.replace(", stiff contacts", ""), font=font,
+                      fill=(40, 40, 40), anchor="mt")
+            draw.text((i * 430 + 210, 54), verdict[i], font=small, fill=(150, 60, 40) if i else (40, 120, 60),
+                      anchor="mt")
+        draw.text((24, 712), f"t = {k / fps:.2f} s   stiff contacts (solref -30000 -30), real time",
+                  font=small, fill=(60, 60, 60), anchor="lb")
+        frames.append(np.asarray(canvas))
+    for lane in lanes:
+        lane[4].close()
+    frames += [frames[-1]] * fps
+    mp4 = HERE / "outputs" / "three_failures.mp4"
+    mp4.parent.mkdir(exist_ok=True)
+    import shutil
+    if shutil.which("ffmpeg") is None:  # no ffmpeg on PATH: use the copy from pip (imageio-ffmpeg)
+        import imageio_ffmpeg
+        mediapy.set_ffmpeg(imageio_ffmpeg.get_ffmpeg_exe())
+    mediapy.write_video(mp4, frames, fps=fps)
+    print(f"Saved {mp4} (experiment 1: h = 1, 5, 20 ms)")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-window", "--headless", action="store_true",
@@ -144,11 +204,12 @@ def main():
         print(f"Experiment {exp} | {label:27} | after {seconds:g} s: {summary}")
 
     if args.exp in (None, 1):
-        print("\n=== Slide 20, 'jitters at rest': first fixes at h = 5 ms "
+        print("\n=== Slide 43, 'jitters at rest': first fixes at h = 5 ms "
               "(3 s each) ===")
         for label, settings in FIXES:
             summary = run_variant(m, d, ref, 1, label, settings, 3.0)
             print(f"{label:42}: {summary}")
+        demo_video(ref)
 
     if not args.no_window:
         print("\nOpening the viewer: keys 1, 2, 3 pick the experiment, N the next.")

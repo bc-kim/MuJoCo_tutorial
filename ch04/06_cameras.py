@@ -1,4 +1,4 @@
-"""Lecture 4, slide 11: cameras, rendering images and depth.
+"""Lecture 4, slide 20: cameras, rendering images and depth.
 
 A camera declared inside a body moves with it. We add a "wrist_cam" to the
 hand of the (torque-controlled) Panda, put a few objects in front of it, and
@@ -55,7 +55,7 @@ OUT.mkdir(exist_ok=True)
 # --------------------------------------------------------------------------
 spec = panda_torque_spec()
 hand = spec.body("hand")
-# Slide 11: <camera name="wrist_cam" pos="0 0 0.05" fovy="60"/> inside a body.
+# Slide 20: <camera name="wrist_cam" pos="0 0 0.05" fovy="60"/> inside a body.
 # A MuJoCo camera looks along its own -z axis. The hand's +z axis points out
 # of the gripper, so without a rotation the camera would look back into the
 # arm. quat = (0, 1, 0, 0) turns it 180 deg about x to look out of the hand.
@@ -86,7 +86,7 @@ print(f"wrist_cam at {d.cam_xpos[cam_id].round(3)}, viewing direction "
       f"{(-d.cam_xmat[cam_id].reshape(3, 3)[:, 2]).round(3)}")
 
 # --------------------------------------------------------------------------
-# 1. RGB and depth (slide 11 code)
+# 1. RGB and depth (slide 20 code)
 # --------------------------------------------------------------------------
 renderer = mujoco.Renderer(m, height=480, width=640)
 renderer.update_scene(d, camera="wrist_cam")

@@ -1,12 +1,12 @@
 """Helpers shared by the Lecture 7 scripts: the Go1 quadruped models.
 
-Two versions of the same robot (slide 9, 'Models built for MJX are usually
+Two versions of the same robot (slide 14, 'Models built for MJX are usually
 simplified versions of the CPU model'):
 
   load_go1_mjx()   MuJoCo Playground's MJX-ready Go1: only the four feet
                    (spheres) collide with the floor. Used for GPU training.
   load_go1_full()  The Go1 from MuJoCo Menagerie (scene.xml), with all its
-                   collision geoms. The 'go1/scene.xml' of slide 8.
+                   collision geoms. The 'go1/scene.xml' of slide 13.
 
 Not meant to be run on its own.
 """
@@ -18,7 +18,7 @@ def load_go1_mjx(full_collisions: bool = False) -> mujoco.MjModel:
     """Playground's Go1 (flat terrain), with the same settings as its env.
 
     full_collisions=True loads Playground's variant in which the whole body
-    collides, for the sim-to-sim check of slide 17.
+    collides, for the sim-to-sim check of slide 33.
     """
     # Imported here so scripts that only need the Menagerie model do not pay
     # for importing Playground (which imports JAX).

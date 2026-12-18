@@ -1,4 +1,4 @@
-"""Lecture 4, slide 7: actuator dynamics, a motor that does not respond instantly.
+"""Lecture 4, slide 14: actuator dynamics, a motor that does not respond instantly.
 
 A <general> actuator with dyntype="filter" carries its own state a in d.act:
 
@@ -39,7 +39,7 @@ OUT.mkdir(exist_ok=True)
 
 TAU = 0.02  # filter time constant [s]
 
-# Slide 7's actuator on a horizontal link (no gravity load). The second
+# Slide 14's actuator on a horizontal link (no gravity load). The second
 # actuator is the same filter with dyntype="filterexact", which integrates
 # the filter exactly instead of with an Euler step. Only one of them is used
 # at a time (the other gets ctrl = 0).

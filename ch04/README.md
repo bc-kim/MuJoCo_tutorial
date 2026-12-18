@@ -1,26 +1,37 @@
 # Lecture 4: Actuators, Sensors and Control
+[한국어](README.ko.md)
 
 Example code for Lecture 4. Each script matches one or more slides.
 
 | Script | Slides | What it shows | Window(s) |
 |---|---|---|---|
-| `actuators.xml` | 5 | The slide 5 actuators (motor, position, velocity), each on its own joint | |
-| `tendons.xml` | 8 | A finger closed by one motor on a fixed tendon, and a cable (spatial tendon) over a pulley | |
-| `sensors.xml` | 9, 10 | One of every sensor in the slide 9 table | |
-| `panda_torque.py` | 19 | Helper: the Menagerie Panda with 7 `<motor>` actuators (ctrl = joint torque, real 87/12 N·m limits), fingers removed, an `ee` site | |
+| `actuators.xml` | 9 | The slide 9 actuators (motor, position, velocity), each on its own joint | |
+| `tendons.xml` | 15 | A finger closed by one motor on a fixed tendon, and a cable (spatial tendon) over a pulley | |
+| `sensors.xml` | 16, 17 | One of every sensor on slide 16 | |
+| `panda_torque.py` | 35 | Helper: the Menagerie Panda with 7 `<motor>` actuators (ctrl = joint torque, real 87/12 N·m limits), fingers removed, an `ee` site | |
 | `live_view.py` | – | Helper: the passive viewer loop used by 01–12 (keys, text panels, live plots, extra worlds, markers) | |
-| `01_actuator_formula.py` | 3, 4, 5 | gain·ctrl + bias by hand vs MuJoCo, `<position>` = `<general>`, gear, silent ctrlrange clamping | Viewer: the three actuators on scripted commands (gold ghost = target); panel recomputes the formula live; plots ctrl vs actuator_force (clamping), target vs q, target vs qdot |
-| `02_motor_realism.py` | 6 | Armature from the datasheet; the same high-gain PD with and without armature; forcerange, damping, frictionloss | Viewer (0.2× slow motion): five links side by side, the one without armature diverges and freezes; plots of the step responses, spin-down vs formula, friction stick-slip. Then the matplotlib plot |
-| `03_actuator_dynamics.py` | 7 | `dyntype="filter"` step response and `d.act`; a 20 ms lag vs a 20 ms delay in a PD loop | Viewer (0.25×): ideal / lag / delay PD loops side by side; panel shows ctrl → `d.act` and the delayed command; plots q and command vs applied torque. Then the matplotlib plot |
-| `04_tendons.py` | 8 | One motor bends two joints; a cable that goes slack and catches; the Panda gripper's tendon | Viewer: finger, cable (red while its limit is active, Enter lifts the weight) and an attached Menagerie Panda gripper in one scene; plots cable length, finger angles vs ctrl/k, gripper fingers. Then the matplotlib plot |
-| `05_sensors.py` | 9, 10 | Every sensor checked against physics, named access vs slicing, noise is not applied, add your own | Viewer: every sensor live next to its physics value; accelerometer and wrist-force arrows, rangefinder ray; Enter drops the IMU base (accelerometer reads 0 in free fall); plots q1 exact vs your noise, touch/force, acc/gyro |
-| `06_cameras.py` | 11 | Wrist camera on the Panda: RGB, depth in metres (checked with `mj_ray`), a 30 Hz video, render cost | Viewer: replay of the 3 s run with the wrist RGB and depth images inside the window, optical axis as a red line, centre depth vs `mj_ray` per frame. Then the RGB/depth figure |
-| `07_where_control_runs.py` | 12 | Own loop vs `mj_step1/mj_step2` vs control callback; the callback in the interactive viewer | Viewer: the three ways side by side on a moving target; B toggles PD / PD + `qfrc_bias` (difference exactly 0 vs ~1e-6 rad); plot of log10 of the difference |
-| `08_control_rate.py` | 13 | One controller at 500, 250, 100, 50, 20 Hz with zero-order hold | Viewer: five arms, one per rate, with white reference ghosts; panel with live and RMS error; plot log10 error. Then the matplotlib plot |
-| `09_joint_controllers.py` | 14, 15, 16 | PD sag ≈ g(q)/Kp, gravity compensation and `gravcomp`, `mj_fullM`, computed-torque error dynamics | Viewer (0.5×): PD, PD + bias, `gravcomp`, computed torque holding q* (white ghosts); plots joint-2 sag vs g/Kp and the 7 CT errors vs the ideal curve. Then the matplotlib plot |
-| `10_compare_controllers.py` | 19, 21 | Demo 1: PD, PD + gravity, computed torque, slow and fast, then a 10 % heavier controller model | Viewer: the four controllers side by side; F slow/fast, M +10 % mass model; panel RMS and peak torque; plot log10 error. Then the matplotlib plot |
-| `11_osc_circle.py` | 17, 18, 20 | Demo 2: Jacobian transpose vs full OSC on a circle, trail in the viewer, push test | Viewer: JT and OSC side by side with trails and target circle; Enter Kp 400/50 (ellipse), P push test with measured vs predicted yield; plots hand path and tracking error. Then the matplotlib plot |
-| `12_common_mistakes.py` | 21 | ctrlrange, own PD on position actuators, nq ≠ nv indexing | Viewer: row 2 live, three Menagerie Pandas (servo alone, torque law, servo + own PD); plot of joint speed |
+| `01_actuator_formula.py` | 7, 8, 9 | gain·ctrl + bias by hand vs MuJoCo, `<position>` = `<general>`, gear, silent ctrlrange clamping | Viewer: the three actuators on scripted commands (gold ghost = target); panel recomputes the formula live; plots ctrl vs actuator_force (clamping), target vs q, target vs qdot |
+| `02_motor_realism.py` | 10, 11 | Armature from the datasheet; the same high-gain PD with and without armature; forcerange, damping, frictionloss | Viewer (0.2× slow motion): five links side by side, the one without armature diverges and freezes; plots of the step responses, spin-down vs formula, friction stick-slip. Then the matplotlib plot |
+| `03_actuator_dynamics.py` | 14 | `dyntype="filter"` step response and `d.act`; a 20 ms lag vs a 20 ms delay in a PD loop | Viewer (0.25×): ideal / lag / delay PD loops side by side; panel shows ctrl → `d.act` and the delayed command; plots q and command vs applied torque. Then the matplotlib plot |
+| `04_tendons.py` | 15 | One motor bends two joints; a cable that goes slack and catches; the Panda gripper's tendon | Viewer: finger, cable (red while its limit is active, Enter lifts the weight) and an attached Menagerie Panda gripper in one scene; plots cable length, finger angles vs ctrl/k, gripper fingers. Then the matplotlib plot Also writes `outputs/tendons.mp4` (the slide 15 video, three cameras). |
+| `05_sensors.py` | 16, 17 | Every sensor checked against physics, named access vs slicing, noise is not applied, add your own | Viewer: every sensor live next to its physics value; accelerometer and wrist-force arrows, rangefinder ray; Enter drops the IMU base (accelerometer reads 0 in free fall); plots q1 exact vs your noise, touch/force, acc/gyro |
+| `06_cameras.py` | 20 | Wrist camera on the Panda: RGB, depth in metres (checked with `mj_ray`), a 30 Hz video, render cost | Viewer: replay of the 3 s run with the wrist RGB and depth images inside the window, optical axis as a red line, centre depth vs `mj_ray` per frame. Then the RGB/depth figure |
+| `07_where_control_runs.py` | 23 | Own loop vs `mj_step1/mj_step2` vs control callback; the callback in the interactive viewer | Viewer: the three ways side by side on a moving target; B toggles PD / PD + `qfrc_bias` (difference exactly 0 vs ~1e-6 rad); plot of log10 of the difference |
+| `08_control_rate.py` | 24 | One controller at 500, 250, 100, 50, 20 Hz with zero-order hold | Viewer: five arms, one per rate, with white reference ghosts; panel with live and RMS error; plot log10 error. Then the matplotlib plot |
+| `09_joint_controllers.py` | 26, 28, 30 | PD sag ≈ g(q)/Kp, gravity compensation and `gravcomp`, `mj_fullM`, computed-torque error dynamics | Viewer (0.5×): PD, PD + bias, `gravcomp`, computed torque holding q* (white ghosts); plots joint-2 sag vs g/Kp and the 7 CT errors vs the ideal curve. Then the matplotlib plot |
+| `10_compare_controllers.py` | 25, 30, 35, 39 | Demo 1: PD, PD + gravity, computed torque, slow and fast, then a 10 % heavier controller model | Viewer: the four controllers side by side; F slow/fast, M +10 % mass model; panel RMS and peak torque; plot log10 error. Then the matplotlib plot. Also writes the slide video |
+| `11_osc_circle.py` | 25, 31, 32, 36 | Demo 2: Jacobian transpose vs full OSC on a circle, trail in the viewer, push test | Viewer: JT and OSC side by side with trails and target circle; Enter Kp 400/50 (ellipse), P push test with measured vs predicted yield; plots hand path and tracking error. Then the matplotlib plot. Also writes the slide video |
+| `12_common_mistakes.py` | 39 | ctrlrange, own PD on position actuators, nq ≠ nv indexing | Viewer: row 2 live, three Menagerie Pandas (servo alone, torque law, servo + own PD); plot of joint speed |
+| `13_dc_motor.py` | 12 | A DC motor as a `<general>` actuator with a velocity bias: the torque-speed line, the free-speed time constant, a saturated move vs an ideal motor | Matplotlib: steady speed vs load torque on the line; a 1 rad move, DC motor vs forcerange only |
+| `14_gear_ratio.py` | 13 | Time to turn 0.01-3 rad at full voltage for gear ratios 10-400: inertia matching N* = sqrt(J_load / J_rotor) vs the speed limit | Matplotlib: time vs gear ratio for four distances |
+| `15_encoder_velocity.py` | 18 | 12- and 17-bit encoders: speed from the difference, low-pass 200-10 Hz (noise vs lag), torque chatter of a stiff PD holding still | Matplotlib: noise vs lag; chatter per speed estimate |
+| `16_imu_tilt.py` | 19 | Tilt of a swinging pendulum from the accelerometer, the gyro (with bias) and a complementary filter; sweep of the filter time constant | Matplotlib: tilt estimates and their errors over 20 s |
+| `17_depth_points.py` | 21 | Depth image to 3D points with fovy and the camera pose; depth read along the axis vs as ray length; segmentation | Matplotlib: RGB, depth and the back-projected points |
+| `18_pd_gains.py` | 27 | Kp, Kd from wn and zeta; overshoot and settling vs the second-order formulas; `<position dampratio>` | Matplotlib: step responses for four damping ratios |
+| `19_pid_windup.py` | 29 | PD sag vs PID; windup with a 12 N·m motor and the anti-windup fix | Matplotlib: holding level, lifting from hanging |
+| `20_force_estimate.py` | 33 | Contact force of the Panda pressing a table, estimated from joint torques with the exact and a 10 % heavier model | Matplotlib: true and estimated force over time |
+| `21_error_budget.py` | 37 | Demo 3: computed torque on the 1 Hz sine with one imperfection at a time (rate, encoder, delay, model, friction), then all | Matplotlib: RMS error per imperfection |
+| `22_friction_comp.py` | 38 | Identify joint friction by moving slowly both ways, then compensate it; wrong estimates; the measured speed's sign | Matplotlib: RMS error per compensation |
 
 Every numbered script prints its results to the terminal first, as before, and then opens its
 window(s). `--no-window` skips every window (terminal output and saved files only, also for
@@ -30,7 +41,7 @@ In every viewer: **Space** pauses / resumes, **Right arrow** advances one step w
 The side panels are hidden to leave room for the overlays: Tab / Shift+Tab bring them back.
 Close the viewer to get to the matplotlib window.
 
-Outputs (plots, PNGs, video) go to `outputs/`.
+Outputs go to `outputs/`: the plots, and the videos on the slides, `wrist_cam.mp4` (06, slide 20), `compare_controllers.mp4` (10, slide 35) and `osc_circle.mp4` (11, slide 36), plus `tendons.mp4` (04, slide 15).
 
 ## Setup
 
@@ -69,6 +80,16 @@ python 09_joint_controllers.py
 python 10_compare_controllers.py
 python 11_osc_circle.py                          # both controllers; --mode jt / --mode osc for one
 python 12_common_mistakes.py
+python 13_dc_motor.py                            # 13-22: terminal output, then a matplotlib window
+python 14_gear_ratio.py
+python 15_encoder_velocity.py
+python 16_imu_tilt.py
+python 17_depth_points.py                        # Linux server: MUJOCO_GL=egl python 17_depth_points.py --no-window
+python 18_pd_gains.py
+python 19_pid_windup.py
+python 20_force_estimate.py
+python 21_error_budget.py
+python 22_friction_comp.py
 ```
 
 The old flags still work: `--show` (windows are now the default) and `--headless` (07, 11;
@@ -79,7 +100,7 @@ In the viewer: double-click a body to select it, Ctrl + right-drag to push it. W
 side by side only the first one (leftmost) can be pushed: the others are extra `mjData` that the
 script steps and draws into the scene.
 
-Every script runs in a few seconds with `--no-window`. Timings quoted below were measured while other jobs shared the machine, so treat them as rough.
+Every script runs in a few seconds with `--no-window`, except 04, 06, 10 and 11, which also render their videos (several minutes on a machine without a GPU). Timings quoted below were measured while other jobs shared the machine, so treat them as rough.
 
 ## What to look for
 
@@ -100,7 +121,7 @@ Every script runs in a few seconds with `--no-window`. Timings quoted below were
   the wrist force sensor reads 4.905 N, the weight of hand + block. `noise="0.01"` changes nothing in
   `sensordata`; adding it yourself gives std 0.0098.
 - **Cameras (06):** depth is in metres: the centre pixel (0.3472 m) matches `mj_ray`, and the 8 cm cubes
-  read 0.267 m. One 640×480 render took ~1 ms vs ~14 µs for a physics step (roughly 75–110×).
+  read 0.267 m. A 640×480 render costs far more than a physics step: ~1 ms against ~14 µs in an earlier run, 206 ms against 25 µs on a CPU-only server (software rendering).
 - **Where control runs (07):** a PD law gives bit-identical results in all three places. With `qfrc_bias`,
   the own loop differs by 3e-6 rad after 2 s, because after `mj_step` the computed fields belong to the previous state.
 - **Control rate (08):** same PD + gravity gains: RMS error 0.029 rad at 500 and 250 Hz, 0.17 rad at
@@ -109,6 +130,27 @@ Every script runs in a few seconds with `--no-window`. Timings quoted below were
   `qfrc_bias` removes it. `gravcomp="1"` holds the arm with zero ctrl through `qfrc_gravcomp`.
   Computed torque makes all 7 joints follow e0(1+ωt)e^(−ωt) to within 1e-3 rad, but only if it also
   cancels the joint damping (`- qfrc_passive`); the slide formula alone is off by 0.034 rad.
+- **DC motor (13):** steady speeds under 0-45 N·m loads lie exactly on the torque-speed line
+  (6.0 rad/s free, 63 % of it in 23 ms against 22 ms from I w0 / (N^2 tau_s)). A saturated 1 rad move
+  takes 280 ms with the DC motor, 186 ms with a torque limit only.
+- **Gear ratio (14):** N* = sqrt(J_load / J_rotor) = 91. Best ratio: 73 for 0.01 rad, 60 for 0.1 rad,
+  38 for 1 rad, 28 for 3 rad; at N = 91 the 3 rad move takes 465 ms instead of 258 ms.
+- **Encoder speed (15):** a 12-bit encoder gives 0.57 rad/s of speed noise at 1 kHz (formula 0.63);
+  low-pass 200 -> 10 Hz trades it for 1 -> 15 ms of lag. A stiff PD (Kp 2000, Kd 40) holding still
+  chatters 55 N·m unfiltered, 3.4 N·m at 10 Hz (but 10 % overshoot), 1.1 N·m with 17 bits.
+- **IMU tilt (16):** near the centre of percussion the accelerometer says -4 deg when the tilt is +34 deg;
+  the gyro's 0.02 rad/s bias drifts 23 deg in 20 s; the complementary filter (tau 1 s) gets 2.5 deg RMS.
+- **Depth to points (17):** read as z-depth the floor is flat and the box tops exact (0.00 mm); read as
+  a ray length the floor is off by up to 241 mm.
+- **PD gains (18):** wn 20 rad/s: overshoot 37.1 / 4.4 % for zeta 0.3 / 0.7 (formula 37.2 / 4.6 %);
+  `dampratio="0.7"` gives kv = 5.133 = 2 zeta sqrt(kp I).
+- **PID (19):** PD sags 146 mrad (g/Kp 147), PID 0.01 mrad. Lifting from hanging with a 12 N·m motor,
+  plain PID overshoots 627 mrad, with anti-windup 80 mrad.
+- **Force from torques (20):** pressing to 20 N the estimate with the exact model is 19.90 N like the
+  contact; a 10 % heavier model adds 5.2 N (5.0 N in free air).
+- **Error budget (21) and friction (22):** computed torque on the 1 Hz sine: 2.1 mrad perfect; 100 Hz
+  3.0, 14-bit encoder 7.4, model +10 % 8.3, 4 ms delay 20.1, friction 1 N·m 28.3, all 27.8 mrad.
+  Friction identified at +-0.1 rad/s as 1.000 N·m; compensating it gives 1.7 mrad (half or 1.5x: 14 mrad).
 - **Demo 1 (10), RMS error in rad:**
 
   | Controller | slow (0.2 Hz) | fast (1 Hz) |

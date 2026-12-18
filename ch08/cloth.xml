@@ -1,5 +1,5 @@
 <mujoco model="cloth">
-  <!-- Lecture 8, slide 7: a cloth with flexcomp, dropped onto a sphere.
+  <!-- Lecture 8, slide 12: a cloth with flexcomp, dropped onto a sphere.
        The <option> and <flexcomp> lines follow the slide. Added: a pos (the
        slide has none, which would put the cloth at the origin, inside the
        floor), a floor, a sphere to drape over, a light and a colour. -->

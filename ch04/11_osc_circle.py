@@ -1,16 +1,16 @@
-"""Lecture 4, slides 17, 18 and 20: operational space control, drawing a circle.
+"""Lecture 4, slides 25, 31, 32 and 36: operational space control, drawing a circle.
 
 The end-effector site "ee" of the torque-controlled Panda (ctrl = joint
 torque, see panda_torque.py) follows
 
     x*(t) = c + r (cos wt, sin wt, 0),   r = 0.1 m, one turn every 4 s
 
-with two controllers (slide 20, steps 1 and 2):
+with two controllers (slide 36, steps 1 and 2):
 
   jt   Jacobian transpose   tau = J^T (Kp e_x + Kd de_x) + c(q, qdot)
-  osc  full OSC (slide 18)  F = Lam (xdd* + Kp e_x + Kd de_x), tau = J^T F + c
+  osc  full OSC (slide 32)  F = Lam (xdd* + Kp e_x + Kd de_x), tau = J^T F + c
 
-Both add a null-space posture term (slide 17: the Panda has 7 joints for 3
+Both add a null-space posture term (slide 31: the Panda has 7 joints for 3
 position coordinates). Step 3, "push the arm", applies a 10 N force to the
 hand while it holds a point, and measures how far it yields.
 
@@ -75,7 +75,7 @@ class Controller:
     def __call__(self, m, d):
         x_des, dx_des, xdd_des = self.target(d.time)
         ee, J, M = self.ee, self.J, self.M
-        # ---- slide 18, line by line ------------------------------------
+        # ---- slide 32, line by line ------------------------------------
         mujoco.mj_jacSite(m, d, J, None, ee)         # position Jacobian of the site
         mujoco.mj_fullM(m, d, M)
         Minv = np.linalg.inv(M)
@@ -310,6 +310,69 @@ def run_viewer(modes, speed):
            panels=panel, plots=lambda: [f_err, f_xy], camera=camera, keys=keys)
 
 
+def circle_video(kp=SOFT[0], kd=SOFT[1], T=8.0, fps=30):
+    """The video on the slide: Jacobian transpose (left) and full OSC (right)
+    with soft gains, the target circle in gold and the hand path in colour."""
+    import matplotlib
+    import mediapy
+    from PIL import Image, ImageDraw, ImageFont
+
+    lanes = []
+    for mode in ("jt", "osc"):
+        m, d = load_panda_torque()
+        m.vis.global_.offwidth, m.vis.global_.offheight = 1280, 720
+        lanes.append([mode, m, d, Controller(m, d, mode, kp, kd), [], mujoco.Renderer(m, 600, 640)])
+    cam = mujoco.MjvCamera()
+    c = lanes[0][3].c
+    cam.lookat[:] = c + np.array([0.0, 0.0, 0.04])          # in front of the arm, looking back at it
+    cam.distance, cam.azimuth, cam.elevation = 0.85, 180, -35
+    fonts = Path(matplotlib.get_data_path()) / "fonts/ttf"
+    font = ImageFont.truetype(str(fonts / "DejaVuSans-Bold.ttf"), 28)
+    small = ImageFont.truetype(str(fonts / "DejaVuSans.ttf"), 22)
+    names = {"jt": "Step 1: Jacobian transpose", "osc": "Step 2: full OSC"}
+    th = np.linspace(0, 2 * np.pi, 60)
+    frames = []
+    for k in range(int(T * fps) + 1):
+        canvas = Image.new("RGB", (1280, 720), (255, 255, 255))
+        draw = ImageDraw.Draw(canvas)
+        for i, lane in enumerate(lanes):
+            mode, m, d, ctl, path, r = lane
+            while d.time < k / fps - 1e-9:
+                x, _ = ctl(m, d)
+                mujoco.mj_step(m, d)
+                path.append(d.site_xpos[ctl.ee].copy())
+            r.update_scene(d, cam)
+            scn = r.scene
+            for a in th:                                   # the target circle, gold
+                if scn.ngeom < scn.maxgeom:
+                    mujoco.mjv_initGeom(scn.geoms[scn.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE, [0.005, 0, 0],
+                                        ctl.c + R * np.array([np.cos(a), np.sin(a), 0]), np.eye(3).ravel(),
+                                        np.array([0.9, 0.7, 0.1, 1.0], dtype=np.float32))
+                    scn.ngeom += 1
+            for p in path[::25][-120:]:                    # the hand path, coloured
+                if scn.ngeom < scn.maxgeom:
+                    mujoco.mjv_initGeom(scn.geoms[scn.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE, [0.005, 0, 0], p,
+                                        np.eye(3).ravel(),
+                                        np.array([0.85, 0.25, 0.2, 1.0] if mode == "jt" else [0.2, 0.45, 0.8, 1.0],
+                                                 dtype=np.float32))
+                    scn.ngeom += 1
+            canvas.paste(Image.fromarray(r.render()), (i * 640, 60))
+            draw.text((i * 640 + 320, 18), names[mode], font=font, fill=(40, 40, 40), anchor="mt")
+        draw.text((24, 690), f"t = {k / fps:.2f} s   Kp = {kp:g}, Kd = {kd:g}   gold: target circle (r = 0.1 m)",
+                  font=small, fill=(60, 60, 60), anchor="lm")
+        frames.append(np.asarray(canvas))
+    for lane in lanes:
+        lane[5].close()
+    frames += [frames[-1]] * fps
+    mp4 = OUT / "osc_circle.mp4"
+    import shutil
+    if shutil.which("ffmpeg") is None:  # no ffmpeg on PATH: use the copy from pip (imageio-ffmpeg)
+        import imageio_ffmpeg
+        mediapy.set_ffmpeg(imageio_ffmpeg.get_ffmpeg_exe())
+    mediapy.write_video(mp4, frames, fps=fps)
+    print(f"Saved {mp4} (left: Jacobian transpose, right: full OSC, Kp = {kp:g})")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["both", "jt", "osc"], default="both",
@@ -359,12 +422,13 @@ def main():
             ax.legend(fontsize=8)
             print()
     print("Jacobian transpose: the hand yields by F/Kp in every direction (a spring")
-    print("of stiffness Kp). Full OSC as on slide 17 yields by Lam^-1 F / Kp: its")
+    print("of stiffness Kp). Full OSC as on slide 31 yields by Lam^-1 F / Kp: its")
     print("stiffness is Lam*Kp, which differs per direction and per pose.")
     fig.tight_layout()
     png = OUT / "osc_circle.png"
     fig.savefig(png, dpi=120)
     print(f"Saved {png}")
+    circle_video()
     if args.show:
         print("\nOpening the viewer: close it to see the plot.")
         modes = ["jt", "osc"] if args.mode == "both" else [args.mode]

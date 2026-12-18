@@ -1,5 +1,5 @@
 <!--
-  Lecture 4, slides 9-10: one of every sensor in the slide 9 table.
+  Lecture 4, slides 16-17: one of every sensor on slide 16.
 
     base   a box resting on the floor (free joint) carrying an IMU site
     arm    a horizontal arm on hinge j1, held at 0 rad by a position servo
@@ -61,13 +61,13 @@
   </actuator>
 
   <sensor>
-    <!-- slide 10, verbatim (q1 gets a noise value, see 05_sensors.py) -->
+    <!-- slide 17, verbatim (q1 gets a noise value, see 05_sensors.py) -->
     <jointpos      name="q1"   joint="j1" noise="0.01"/>
     <accelerometer name="acc"  site="imu"/>
     <gyro          name="gyr"  site="imu"/>
     <force         name="ft_f" site="wrist"/>
     <touch         name="tip"  site="pad"/>
-    <!-- the rest of the slide 9 table -->
+    <!-- the rest of slide 16 -->
     <jointvel      name="qd1"  joint="j1"/>
     <actuatorfrc   name="tau1" actuator="a1"/>
     <torque        name="ft_t" site="wrist"/>

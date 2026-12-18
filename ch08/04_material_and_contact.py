@@ -1,12 +1,12 @@
-"""Lecture 8, slides 8-9: elasticity parameters and contact with flexes.
+"""Lecture 8, slides 13 and 17: elasticity parameters and contact with flexes.
 
-Uses the slide-6 sponge (sponge.xml, a 10 cm cube) resting on the floor.
+Uses the slide-9 sponge (sponge.xml, a 10 cm cube) resting on the floor.
 
   1. poisson          the allowed range, and what happens at 0.5
   2. radius           each element collides as if inflated by its radius
   3. Press test       a 2 kg plate on the cube: compression vs young,
                       compared with the linear estimate strain = F / (A E)
-  4. Calibration      pick young from a "measured" compression (slide 8 notes)
+  4. Calibration      pick young from a "measured" compression (slide 13 notes)
 
 After the terminal output two windows open:
   1. MuJoCo viewer: the press test for every young of part 3 plus the
@@ -109,7 +109,7 @@ def main():
     print("  stay at or below about 0.45.")
 
     # ----------------------------------------------------------------------
-    # 2. Contact thickness from radius (slide 9)
+    # 2. Contact thickness from radius (slide 17)
     # ----------------------------------------------------------------------
     print("\n=== 2. radius: where does the cube rest? (no load, 3 s) ===")
     for r in [0.002, 0.004, 0.008]:
@@ -151,7 +151,7 @@ def main():
     print("  difference from the one-line formula, not a perfect match.")
 
     # ----------------------------------------------------------------------
-    # 4. Calibration (slide 8 notes)
+    # 4. Calibration (slide 13 notes)
     # ----------------------------------------------------------------------
     measured = 3.0e-3     # pretend the real sponge compressed 3 mm under 2 kg
     comp = results["0.004 1"]
@@ -178,7 +178,7 @@ def main():
     ax.axhline(measured * 1e3, color="gray", lw=0.8)
     ax.axvline(E_fit, color="gray", lw=0.8)
     ax.set(xlabel="young [Pa]", ylabel="compression under 2 kg [mm]",
-           title="Press test on the slide-6 sponge")
+           title="Press test on the slide-9 sponge")
     ax.legend()
     fig.tight_layout()
     png = OUT / "04_press_test.png"
