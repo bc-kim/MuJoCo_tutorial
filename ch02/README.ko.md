@@ -100,7 +100,7 @@ pip install mujoco mediapy matplotlib numpy scipy trimesh manifold3d coacd robot
 - 클래스 상속.
 - 한 번의 수정으로 팔 전체의 감쇠(damping) 변경.
 - visual 그룹과 collision 그룹.
-- `outputs/arm_classes.png` 저장.
+- `outputs/arm_classes.png`(group 2 / group 3 / 둘 다)와 `outputs/arm_classes_sphere.png`(클래스에 `type="mesh"`가 있을 때와 없을 때의 visual 그룹: 슬라이드 16의 그림) 저장.
 
 **창:** 슬라이드 버전(구 형태 visual) / 공이 있는 `arm_classes.xml` / damping 5가 나란히 회전; class/group/contype 패널, 실시간 공 접촉, damping 1과 5의 j1 속도 그래프.
 

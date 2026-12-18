@@ -5,7 +5,8 @@ Uses arm_classes.xml (the slide 16 classes on a two-link arm):
   2. change damping for the whole arm in one line, then recompile
   3. which geoms can collide (the contype/conaffinity rule of slide 26)
   4. render the visual group (2) and the collision group (3) separately,
-     as the viewer does when you toggle the groups
+     as the viewer does when you toggle the groups, and the visual group
+     with and without type="mesh" in the class (the pitfall card)
 
 Then a MuJoCo viewer shows three copies of the arm side by side, all
 spinning about j1 from the same start:
@@ -18,7 +19,8 @@ group and contype/conaffinity, and the geom pairs touching the ball. A plot
 shows j1's speed for damping 1 and 5.
 Space pauses, Right arrow steps once while paused, Backspace restarts.
 
-Run:   python 05_default_classes.py        (writes outputs/arm_classes.png)
+Run:   python 05_default_classes.py        (writes outputs/arm_classes.png and
+                                            outputs/arm_classes_sphere.png)
        python 05_default_classes.py --no-window   (terminal + picture only)
 Also:  python -m mujoco.viewer --mjcf=arm_classes.xml
 macOS: mjpython 05_default_classes.py      (the viewer needs mjpython)
@@ -151,6 +153,24 @@ png = OUT / "arm_classes.png"
 mediapy.write_image(png, np.concatenate(images, axis=1))
 print(f"\nSaved {png}: left visual group 2, middle collision group 3, "
       f"right both")
+
+# The pitfall card of slide 16 as a picture: the visual group of the file
+# (type="mesh" in the class) next to the same arm without type="mesh".
+images = []
+for model in (m, ms):
+    dd = mujoco.MjData(model)
+    dd.qpos[:] = [0.6, 0.8]
+    mujoco.mj_forward(model, dd)
+    opt = mujoco.MjvOption()
+    opt.geomgroup[:] = 0
+    opt.geomgroup[[0, 1, 2]] = 1
+    with mujoco.Renderer(model, 400, 360) as r:
+        r.update_scene(dd, cam, scene_option=opt)
+        images.append(r.render())
+png = OUT / "arm_classes_sphere.png"
+mediapy.write_image(png, np.concatenate(images, axis=1))
+print(f"Saved {png}: visual group 2, left with type=\"mesh\" in the class, "
+      f"right without (spheres of r = {ms.geom_size[1][0] * 1000:.0f} mm)")
 
 
 # ==========================================================================

@@ -100,7 +100,7 @@ Every numbered script prints its results to the terminal first and then opens a 
 - Class inheritance.
 - Changing damping for the whole arm in one edit.
 - Visual vs collision groups.
-- Writes `outputs/arm_classes.png`.
+- Writes `outputs/arm_classes.png` (group 2 / group 3 / both) and `outputs/arm_classes_sphere.png` (the visual group with and without `type="mesh"` in the class: the slide 16 picture).
 
 **Window:** slide version (sphere visual) / `arm_classes.xml` with a ball / damping 5, spinning side by side; class/group/contype panel, live ball contacts, j1 speed plot for damping 1 vs 5.
 
