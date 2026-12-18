@@ -1,89 +1,269 @@
 # 3강: MuJoCo 계산 파이프라인과 접촉 튜닝
 [English](README.md)
 
-3강 예제 코드입니다. 각 스크립트는 하나 이상의 슬라이드에 대응합니다.
+3강 예제 코드입니다. 각 스크립트는 하나 이상의 슬라이드에 대응합니다. 모든 스크립트는 이 폴더(`ch03`)에서 실행합니다.
 
-| 스크립트 | 슬라이드 | 내용 |
-|---|---|---|
-| `arm.xml` | 6-19 | 모터, 스프링, 댐퍼, 관절 한계(joint limit), `ee` site와 센서를 갖춘 2링크 팔, 그리고 바닥에 놓인 상자 |
-| `demo_scene.xml` | 44 | 데모 장면: 테이블 위에 쌓인 상자 세 개, 그리고 원기둥을 잡고 있는 2지 그리퍼 |
-| `falling_box.xml` | 27, 37, 45 | 1강의 낙하 상자(`ch01/falling_box.xml`의 사본) |
-| `01_pipeline_stages.py` | 6, 7, 9-11, 15 | `mj_forward`의 단계를 하나씩 호출하며 각 단계가 무엇을 채우는지 보여 줍니다. 2단계를 정지 상태와 1배, 3배 속도에서 실행합니다(코리올리/원심력 항은 qvel²에 비례해 커짐). `outputs/arm_state.png`(슬라이드 7)를 저장하고, mjData 필드 이름으로 `M qacc + c = tau + J^T f`를 확인합니다. **뷰어:** 오른쪽 화살표로 팔에서 한 번에 한 단계씩 실행하며, 패널에 완료된 단계와 채워진 필드가 표시됩니다(접촉점과 접촉력은 1단계 이후에 나타나고, `xfrc_applied` 미는 힘은 화살표로 표시). Space로 `mj_step`을 실행하며, 두 개의 플롯이 j1과 j2에 대해 슬라이드 15의 모든 힘 항을 보여 줍니다 |
-| `02_reading_contacts.py` | 16-17 | 필드 크기, 이름으로 접근하기, `.copy()`, 슬라이드 17의 접촉 루프, 그리고 충돌 상태로 시작하는 모델. **뷰어:** 접촉점과 힘 화살표, 패널에서 실시간으로 돌아가는 슬라이드 17 루프, 바닥 안 3 cm에서 시작하는 추가 상자 두 개(solref 0.02는 부드럽게 밀려 나오고, solref 0.004는 위로 튕겨 나감). 상자 높이와 수직력 플롯 |
-| `03_constraint_solvers.py` | 13 | Newton, CG, PGS가 같은 구속력(constraint force)을 찾는다는 것, 그리고 스텝당 반복 횟수와 시간. **뷰어:** 데모 장면을 솔버별로 하나씩, 세 개를 나란히 배치하고 스텝당 반복 횟수, 스텝당 µs, 미끄러짐(slip)을 패널과 플롯에 실시간 표시 |
-| `04_forward_inverse.py` | 18-19 | 슬라이드 19 코드, 순동역학-역동역학 확인, 궤적을 따른 토크, `mj_step1`/`mj_step2`. **뷰어:** 팔이 `mj_inverse` 토크로 스윙 궤적을 따라가고, 반투명 고스트가 목표 자세를 보여 주며, 토크와 추종 오차 플롯, 매 스텝 후의 오래된(stale) 센서 값과 최신(fresh) 센서 값 비교 |
-| `05_timestep_stability.py` | 27, 29 | k = 1e4 N/m인 10 g 스프링: 모든 적분기에 대한 h·ω < 2 한계, 반감 테스트(halving test), h에 따른 실시간 배율(real-time factor). **뷰어:** 1/100 속도로 나란히 놓인 스프링 6개(Euler 1.9/2.0/2.1 ms, implicitfast, RK4, 2.1 ms의 discrete). 발산한 것은 멈추고 표시됨. 이어서 플롯 창(반감 테스트 포함) |
-| `06_integrators.py` | 21, 29 | 암시적 감쇠(Euler vs implicitfast), 에너지 드리프트(RK4), 접촉이 있을 때 RK4 vs 더 작은 스텝. **뷰어:** 끝점 궤적과 실시간 에너지 오차 플롯이 있는 이중 진자 4개를 나란히 배치. 이어서 실험 A와 C의 플롯 창 |
-| `07_soft_contact.py` | 36-38 | `efc_KBIP`를 읽어 solref/solimp 공식, refsafe, 직접(음수) 형식, d(r) 곡선을 확인합니다. **플롯 창:** 깊이에 따른 d(r)와 기준 가속도 a* = -b v - k r, MuJoCo의 실제 값은 점으로 표시. `outputs/solref_drop.mp4`(슬라이드 37 동영상: 네 가지 solref 설정으로 떨어뜨린 상자)도 저장합니다. |
-| `08_sinking_vs_timeconst.py` | 45 (37-38) | 슬라이드 45 코드, 4자리까지 일치하는 정지 침하(rest-sink) 공식, 질량 무관성, solimp, margin/gap, 그리고 1강의 충돌. **뷰어:** 나란히 떨어뜨린 상자 5개(timeconst 5/10/20/50 ms, 그리고 h = 20 ms)와 1000배 침하 게이지, 패널에 침하량 vs 공식, 충돌 및 정지 침하 플롯. 이어서 플롯 창 |
-| `09_friction_condim.py` | 39 | 경사면에서의 condim 1/3/4/6, 회전하는 공과 구르는 공, 마찰 혼합 규칙(friction mixing rule), 접촉당 행 수. **뷰어:** 7개 실험을 모두 나란히 배치(공 위의 점으로 회전을 표시), 회전 속도와 구름 속도 플롯. `outputs/condim.mp4`(슬라이드 39 동영상)도 저장합니다. |
-| `10_friction_cones.py` | 40-41, 44 | 슬라이드 41의 MJCF를 불러옵니다. 실험 3: 마찰 원뿔(friction cone) 설정별로 원기둥이 파지에서 서서히 빠져나가는 현상. **뷰어:** 6가지 파지를 나란히 배치하고 실시간 미끄러짐 플롯 표시. 이어서 플롯 창. `outputs/grasp_creep.mp4`(슬라이드 40 동영상)도 저장합니다. |
-| `11_demo_three_failures.py` | 43-44 | 라이브 데모. 먼저 모든 측정값과 슬라이드 43의 해결책을 출력합니다. **뷰어:** 한 번에 하나의 실험을, 그 실험의 모든 설정을 나란히 표시(접촉점과 접촉력, 실시간 플롯, 측정값). 키 1/2/3으로 실험 선택, N으로 다음 실험 |
-| `12_debug_checklist.py` | 46 (43) | 코드로 옮긴 체크리스트: 초기의 깊은 접촉, `d.warning`, 반감 테스트, `mj_saveLastXML`. **뷰어:** 세 페이지(키 1/2/3, N): t = 0에서의 깊은 접촉을 빨간색으로 표시하고 수정된 자세와 나란히 비교, 실시간 경고 카운터가 있는 `memory="30K"`, 그리고 반감 테스트를 나란히 표시 |
-| `13_four_integrators.py` | 22, 24-26, 28 | 1강에서 옮겨 왔습니다. 한 타임스텝을 진행하는 네 가지 방법을 손으로 직접 작성하고 MuJoCo와 비교합니다: h = 0.1 s에서 낙하 상자의 첫 스텝들(명시적, 반암시적, 암시적 Euler, RK4), 반암시적 Euler와 암시적 Euler가 달라지는 1 Hz 스프링, 20 N·s/m 감쇠를 가진 10 g 물체에서 암시적 방법만 안정되는 경우, 같은 댐퍼에 더 작은 h를 쓴 경우, 그리고 `Euler`와 `implicitfast`에서 관절 감쇠 또는 속도 액추에이터로 같은 제동력을 주는 경우. **플롯만 있고 뷰어 없음** (`outputs/integrator_step_*.png`, `integrators_spring.png`, `integrators_stiff.png`, `integrators_stiff_small_h.png`, `integrators_mujoco_damping.png`) |
-| `14_one_ball_six_stages.py` | 7-12, 14-15 | 수직 레일 위의 1 kg 공 하나(slide 관절 하나라서 모든 물리량이 숫자 하나)를 바닥에 닿는 순간 멈춰 놓고, 여섯 단계를 하나씩 호출하며 모든 숫자(접촉 깊이, 중력, 댐퍼, 모터, `qacc_smooth`, a*와 임피던스 d로부터 구한 접촉력, 새 상태)를 `mj_step`과 비교합니다. `outputs/one_ball.png`(슬라이드 7)도 저장합니다. **뷰어:** 오른쪽 화살표로 한 단계를 실행하고 그 단계가 더하는 힘을 그립니다. Space로 시뮬레이션 실행 |
-| (1강 코드) | 14, 23 | 슬라이드 14와 23은 1강 슬라이드 27, 28을 다시 사용합니다: `ch01/03_reading_state.py`(`mj_step` 한 번을 손으로 확인)와 `ch01/12_integrators.py`(네 가지 적분기로 본 낙하 상자, 동영상과 뷰어) |
-| `15_between_steps.py` | 30-31 | 두 타임스텝 사이에 일어나는 일: 바닥을 처음 감지하는 스텝에서의 겹침(overlap)은 최대 v·h입니다(1 m/s의 1 kg 공, h = 0.5/2/10 ms, 낙하 높이 20가지). 3 m/s로 얇은 벽에 부딪히는 10 g 공은 h = 20 ms에서는 벽을 놓치고(벽 안에 들어가는 스텝이 없음), h = 0.5 ms에서는 기본 소프트 접촉에 의해 밀려서 통과합니다. solref 0.004는 공을 멈춥니다. `outputs/between_steps.mp4`(슬라이드 31)를 저장합니다. **뷰어:** 네 가지 벽 경우를 나란히, 느리게 재생 |
-| `16_rigid_laws.py` | 32-33 | 1 kg 상자에 적용한 강체 법칙: 정지 상태(phi = -0.03 mm, f_n = 9.81 N)와 1 mm 위에 띄운 상태(접촉 없음, 힘 없음). mu m g = 5.886 N에 대해 3/5/5.8/7 N으로 밀기(크리프(creep)와 함께 붙어 있거나, Coulomb 법칙의 예측대로 1 s에 558 mm 미끄러짐). arctan(0.6) = 30.96 부근의 20-35도 경사면. `outputs/friction_slope.mp4`(슬라이드 33)를 저장합니다. **뷰어:** 네 경사면 위의 상자 |
-| `17_three_supports.py` | 34 | 세 지지점 위의 막대: 정역학으로는 힘 세 개에 대해 식이 두 개뿐입니다. MuJoCo의 소프트 접촉은 하나의 답을 주며(지지점이 같으면 같은 스프링처럼), 이 답은 접촉에 따라 달라집니다(가운데 지지점이 0.5 mm 높은 경우, 왼쪽 지지점이 더 부드러운 경우). `outputs/three_supports.png`(슬라이드 34)를 저장합니다. **뷰어:** 접촉력 화살표가 표시된 세 경우 |
-| `18_soft_vs_penalty.py` | 35 | 0.1-100 kg 공에 대해 페널티 스프링 바닥(k = 1e5 N/m, 직접 힘을 가함)과 MuJoCo 기본 접촉을 비교: 페널티 방식의 침하는 무게에 따라 커지고 0.1 kg 공은 발산합니다(h·omega = 2.0). MuJoCo는 모든 질량에서 0.367 mm 침하합니다. `outputs/soft_vs_penalty.png`(슬라이드 35)를 저장합니다. **뷰어:** 나란히 안정되어 가는 공 8개 |
-| `viewer_tools.py` | | 공용 뷰어 도우미: 하나의 장면에 그리는 추가 world, 실시간 플롯, 키 처리(단독으로 실행하지 않음) |
-
-모든 스크립트는 먼저 결과를 터미널에 출력한 다음 창을 엽니다.
-`--no-window`는 모든 창을 생략합니다(터미널 출력만, 테스트용이나 헤드리스(headless)
-환경용). `--speed`는 뷰어의 재생 속도를 설정합니다. 모든 뷰어에서
-**Space**는 일시정지/재개, **Right arrow**는 일시정지 중 한 스텝 진행(01에서는 한
-단계), **Backspace**는 처음부터 다시 시작이며, 왼쪽 아래에 키 도움말 패널이 표시됩니다.
-뷰어를 닫으면 플롯 창으로 넘어갑니다(05, 06, 08, 10). 양옆 메뉴는 숨겨져 있으며,
-Tab과 Shift+Tab으로 표시할 수 있습니다. macOS에서는 뷰어 스크립트를 `mjpython`으로 실행하세요.
-
-출력물(플롯, 슬라이드 동영상, 튜닝된 XML)은 `outputs/`에 저장됩니다. MuJoCo가
-`WARNING: Nan, Inf or huge value in QACC` 줄을 출력할 때는 현재 폴더에 `MUJOCO_LOG.TXT`도
-기록합니다. 스크립트 05, 06, 11, 12는 일부러 이 경고를 발생시킵니다.
-
-## 설치
+## 설치와 실행
 
 MuJoCo 4.1.0과 Python 3.12에서 테스트했습니다. [uv](https://docs.astral.sh/uv/)를 사용하는 경우, 저장소 루트에서:
 
 ```bash
 uv sync --all-extras
 cd ch03
-uv run python 08_sinking_vs_timeconst.py
-uv run python 08_sinking_vs_timeconst.py --no-window   # terminal output only
+uv run 08_sinking_vs_timeconst.py
+uv run 08_sinking_vs_timeconst.py --no-window   # terminal output only
 ```
 
-pip를 사용하는 경우:
+- `uv run`은 프로젝트의 `.venv`를 자동으로 사용합니다. `.venv`를 직접 활성화했다면 `python 08_sinking_vs_timeconst.py`도 똑같이 동작합니다.
+- macOS: 뷰어 창을 열려면 `python` 대신 `mjpython`이 필요합니다(예: `uv run mjpython 11_demo_three_failures.py`).
+- 디스플레이가 없는 Linux 서버: 슬라이드 동영상은 오프스크린(offscreen)으로 렌더링되므로 `--no-window`와 `MUJOCO_GL=egl`을 사용합니다. 예: `MUJOCO_GL=egl uv run 15_between_steps.py --no-window`.
+
+uv 대신 pip를 사용하는 경우:
 
 ```bash
-pip install mujoco matplotlib numpy scipy
+pip install mujoco matplotlib numpy scipy mediapy imageio-ffmpeg
 ```
 
-## 실행
+모든 스크립트에 공통인 옵션:
 
-```bash
-python -m mujoco.viewer --mjcf=demo_scene.xml   # open the demo scene in the viewer
-python 01_pipeline_stages.py
-python 02_reading_contacts.py
-python 03_constraint_solvers.py
-python 04_forward_inverse.py
-python 05_timestep_stability.py
-python 05_timestep_stability.py --speed 0.03    # faster slow motion
-python 06_integrators.py
-python 07_soft_contact.py
-python 08_sinking_vs_timeconst.py
-python 09_friction_condim.py
-python 10_friction_cones.py
-python 11_demo_three_failures.py                # macOS: mjpython 11_demo_three_failures.py
-python 11_demo_three_failures.py --exp 3        # only experiment 3 (the viewer starts there)
-python 12_debug_checklist.py
-python 12_debug_checklist.py --no-window        # any script: no window at all
-python 13_four_integrators.py                   # slides 22, 24-26, 28: plots only
-python 14_one_ball_six_stages.py                # slides 7-12, 14-15
-```
+- `--no-window`: 모든 창을 생략합니다(터미널 출력과 저장 파일만, 테스트용이나 헤드리스(headless) 환경용). `--no-window`를 쓰면 모든 스크립트가 몇 초 안에 끝납니다.
+- `--speed`: 뷰어의 재생 속도를 설정합니다(1 = 실시간, 기본값은 스크립트마다 다름). 뷰어가 없는 07과 13에는 없습니다.
 
-`--no-window`를 쓰면 모든 스크립트가 몇 초 안에 끝납니다. 스크립트 01-04와
-08-12의 뷰어는 접촉점과 접촉력 표시를 자동으로 켭니다(`python -m mujoco.viewer`에서는
+모든 스크립트는 먼저 결과를 터미널에 출력한 다음 창을 엽니다.
+출력물(플롯, 슬라이드 동영상, 튜닝된 XML)은 `outputs/`에 저장됩니다. MuJoCo가
+`WARNING: Nan, Inf or huge value in QACC` 줄을 출력할 때는 현재 폴더에 `MUJOCO_LOG.TXT`도
+기록합니다. 스크립트 05, 06, 11, 12는 일부러 이 경고를 발생시킵니다.
+
+## 뷰어 키
+
+뷰어는 `viewer_tools.py`로 만들며, 왼쪽 아래에 키 도움말 패널이 표시됩니다.
+
+| 키 | 동작 |
+|---|---|
+| **Space** | 일시정지 / 재개 |
+| **Right arrow** | 일시정지 중: 한 스텝 진행. 진행량은 스크립트마다 다름: 파이프라인 한 단계(01, 14), 타임스텝 하나(02, 03, 04), +0.5 ms(05), +1 ms(11, 12), +2 ms(06, 08, 09, 10). 15-18에서는 사용하지 않음 |
+| **Backspace** | 처음부터 다시 시작 |
+| **1 / 2 / 3**, **N** | 11과 12에서만: 실험 / 페이지 선택, N = 다음 |
+| **Tab**, **Shift+Tab** | MuJoCo의 양옆 메뉴 표시(처음에는 숨겨져 있음) |
+| 창 닫기 | 스크립트 계속 진행: 05, 06, 08, 10에서는 플롯 창으로 넘어가고, 그 외에는 스크립트가 끝남 |
+
+스크립트 01-04, 08-12, 14, 17의 뷰어는 접촉점과 접촉력 표시를 자동으로 켭니다(`python -m mujoco.viewer`에서는
 Rendering 탭의 "Contact Point"와 "Contact Force").
+
+## 스크립트
+
+### `01_pipeline_stages.py` · 슬라이드 6, 7, 9-11, 15
+
+**해 보기:** 뷰어가 **일시정지 상태로** 열립니다. **Right arrow**를 누르면 다음 단계가 하나씩 실행되고, **Space**를 누르면 시뮬레이션(`mj_step`)이 실행됩니다. 기본 속도 0.5배.
+
+- `mj_forward`의 단계를 하나씩 호출하며 각 단계가 무엇을 채우는지 보여 줍니다.
+- 2단계를 정지 상태와 1배, 3배 속도에서 실행합니다(코리올리/원심력 항은 qvel²에 비례해 커짐).
+- `outputs/arm_state.png`(슬라이드 7)를 저장합니다.
+- mjData 필드 이름으로 `M qacc + c = tau + J^T f`를 확인합니다.
+
+**창:** 오른쪽 화살표로 팔에서 한 번에 한 단계씩 실행하며, 패널에 완료된 단계와 채워진 필드가 표시됩니다(접촉점과 접촉력은 1단계 이후에 나타나고, `xfrc_applied` 미는 힘은 화살표로 표시). Space로 `mj_step`을 실행하며, 두 개의 플롯이 j1과 j2에 대해 슬라이드 15의 모든 힘 항을 보여 줍니다.
+
+### `02_reading_contacts.py` · 슬라이드 16-17
+
+**해 보기:** 시작 직후의 추가 상자 두 개를 지켜보세요(다시 보려면 Backspace). 기본 속도 0.25배.
+
+- 필드 크기, 이름으로 접근하기, `.copy()`.
+- 슬라이드 17의 접촉 루프.
+- 충돌 상태로 시작하는 모델.
+
+**창:** 접촉점과 힘 화살표, 패널에서 실시간으로 돌아가는 슬라이드 17 루프, 바닥 안 3 cm에서 시작하는 추가 상자 두 개(solref 0.02는 부드럽게 밀려 나오고, solref 0.004는 위로 튕겨 나감). 상자 높이와 수직력 플롯.
+
+### `03_constraint_solvers.py` · 슬라이드 13
+
+**해 보기:** 실행한 뒤 세 패널을 비교하세요. Space + Right arrow로 세 장면을 함께 한 스텝씩 진행할 수 있습니다.
+
+- Newton, CG, PGS가 같은 구속력(constraint force)을 찾습니다.
+- 솔버별 스텝당 반복 횟수와 시간.
+
+**창:** 데모 장면을 솔버별로 하나씩, 세 개를 나란히 배치하고 스텝당 반복 횟수, 스텝당 µs, 미끄러짐(slip)을 패널과 플롯에 실시간 표시.
+
+### `04_forward_inverse.py` · 슬라이드 18-19
+
+**해 보기:** Space로 일시정지하고 Right arrow를 눌러 오래된(stale) 센서 값과 최신(fresh) 센서 값이 스텝마다 어떻게 바뀌는지 보세요. 기본 속도 0.5배.
+
+- 슬라이드 19 코드.
+- 순동역학-역동역학 확인.
+- 궤적을 따른 토크.
+- `mj_step1`/`mj_step2`.
+
+**창:** 팔이 `mj_inverse` 토크로 스윙 궤적을 따라가고, 반투명 고스트가 목표 자세를 보여 주며, 토크와 추종 오차 플롯, 매 스텝 후의 stale 센서 값과 fresh 센서 값 비교.
+
+### `05_timestep_stability.py` · 슬라이드 27, 29
+
+**해 보기:** 뷰어는 1/100 속도(`--speed 0.01`)로 실행됩니다. `uv run 05_timestep_stability.py --speed 0.03`으로 더 빠른 슬로모션을 볼 수 있습니다. Right arrow(일시정지 중) = +0.5 ms. **뷰어를 닫으면** 플롯 창이 열립니다.
+
+- k = 1e4 N/m인 10 g 스프링.
+- 모든 적분기에 대한 h·ω < 2 한계.
+- 반감 테스트(halving test).
+- h에 따른 실시간 배율(real-time factor).
+- `outputs/timestep_stability.png`를 저장합니다.
+
+**창:** 1/100 속도로 나란히 놓인 스프링 6개(Euler 1.9/2.0/2.1 ms, implicitfast, RK4, 2.1 ms의 discrete). 발산한 것은 멈추고 표시됨. 이어서 플롯 창(반감 테스트 포함).
+
+### `06_integrators.py` · 슬라이드 21, 29
+
+**해 보기:** 진자 4개가 서로 벌어지는 동안 에너지 오차 플롯을 지켜보세요. Right arrow(일시정지 중) = +2 ms. **뷰어를 닫으면** 플롯 창이 열립니다.
+
+- 암시적 감쇠(Euler vs implicitfast).
+- 에너지 드리프트(RK4).
+- 접촉이 있을 때 RK4 vs 더 작은 스텝.
+- `outputs/integrators.png`를 저장합니다.
+
+**창:** 끝점 궤적과 실시간 에너지 오차 플롯이 있는 이중 진자 4개를 나란히 배치(Euler, implicit, 2 ms의 RK4, 0.5 ms의 Euler). 이어서 실험 A와 C의 플롯 창.
+
+### `07_soft_contact.py` · 슬라이드 36-38
+
+**해 보기:** 뷰어는 없습니다. 터미널 출력을 읽은 뒤 플롯 창을 보세요.
+
+- `efc_KBIP`를 읽어 solref/solimp 공식을 확인합니다.
+- refsafe, 직접(음수) 형식, d(r) 곡선.
+- `outputs/solimp_impedance.png`를 저장합니다.
+- `outputs/solref_drop.mp4`(슬라이드 37 동영상: 네 가지 solref 설정으로 떨어뜨린 상자)도 저장합니다.
+
+**플롯 창:** 깊이에 따른 d(r)와 기준 가속도 a* = -b v - k r, MuJoCo의 실제 값은 점으로 표시.
+
+### `08_sinking_vs_timeconst.py` · 슬라이드 45 (37-38)
+
+**해 보기:** 상자 옆의 빨간 1000배 침하 게이지를 지켜보세요. Right arrow(일시정지 중) = +2 ms. 기본 속도 0.5배. **뷰어를 닫으면** 플롯 창이 열립니다.
+
+- 슬라이드 45 코드.
+- 4자리까지 일치하는 정지 침하(rest-sink) 공식.
+- 질량 무관성, solimp, margin/gap.
+- 1강의 충돌.
+- `outputs/sinking_vs_timeconst.png`를 저장합니다.
+
+**창:** 나란히 떨어뜨린 상자 5개(timeconst 5/10/20/50 ms, 그리고 h = 20 ms)와 1000배 침하 게이지, 패널에 침하량 vs 공식, 충돌 및 정지 침하 플롯. 이어서 플롯 창.
+
+### `09_friction_condim.py` · 슬라이드 39
+
+**해 보기:** 공 위의 점을 지켜보세요(회전을 보여 줌). Right arrow(일시정지 중) = +2 ms.
+
+- 경사면에서의 condim 1/3/4/6, 회전하는 공과 구르는 공.
+- 마찰 혼합 규칙(friction mixing rule).
+- 접촉당 행 수.
+- `outputs/condim.mp4`(슬라이드 39 동영상)도 저장합니다.
+
+**창:** 7개 실험을 모두 나란히 배치(공 위의 점으로 회전을 표시), 회전 속도와 구름 속도 플롯.
+
+### `10_friction_cones.py` · 슬라이드 40-41, 44
+
+**해 보기:** 실시간 미끄러짐 플롯을 지켜보세요. Right arrow(일시정지 중) = +2 ms. **뷰어를 닫으면** 플롯 창이 열립니다.
+
+- 슬라이드 41의 MJCF를 불러옵니다.
+- 실험 3: 마찰 원뿔(friction cone) 설정별로 원기둥이 파지에서 서서히 빠져나가는 현상.
+- `outputs/grasp_creep.png`를 저장합니다.
+- `outputs/grasp_creep.mp4`(슬라이드 40 동영상)도 저장합니다.
+
+**창:** 6가지 파지를 나란히 배치하고 실시간 미끄러짐 플롯 표시. 이어서 플롯 창.
+
+### `11_demo_three_failures.py` · 슬라이드 43-44
+
+**해 보기:** 뷰어에서 **1**, **2**, **3**으로 실험을 고르고, **N**으로 다음 실험으로 넘어갑니다(실험 1부터 시작). 청중에게 먼저 예측하게 하세요! Right arrow(일시정지 중) = +1 ms. 옵션:
+
+```bash
+uv run 11_demo_three_failures.py --exp 3        # only experiment 3 (the viewer starts there)
+uv run 11_demo_three_failures.py --seconds 10   # simulated seconds per setting (default: 3 in the terminal, 5 in the viewer)
+```
+
+- 라이브 데모.
+- 먼저 모든 측정값과 슬라이드 43의 해결책을 출력합니다.
+- `outputs/three_failures.mp4`(실험 1: h = 1, 5, 20 ms를 나란히)도 저장합니다. 단 `--exp 2`나 `--exp 3`을 주면 저장하지 않습니다.
+
+**창:** 한 번에 하나의 실험을, 그 실험의 모든 설정을 나란히 표시(접촉점과 접촉력, 실시간 플롯, 측정값). 키 1/2/3으로 실험 선택, N으로 다음 실험.
+
+### `12_debug_checklist.py` · 슬라이드 46 (43)
+
+**해 보기:** **1**, **2**, **3**으로 페이지를 고르고, **N**으로 다음 페이지로 넘어갑니다. Right arrow(일시정지 중) = +1 ms.
+
+- 코드로 옮긴 체크리스트: 초기의 깊은 접촉, `d.warning`, 반감 테스트, `mj_saveLastXML`.
+- 튜닝된 모델을 `outputs/demo_scene_tuned.xml`로 저장합니다.
+
+**창:** 세 페이지(키 1/2/3, N): t = 0에서의 깊은 접촉을 빨간색으로 표시하고 수정된 자세와 나란히 비교, 실시간 경고 카운터가 있는 `memory="30K"`, 그리고 반감 테스트를 나란히 표시.
+
+### `13_four_integrators.py` · 슬라이드 22, 24-26, 28
+
+**해 보기:** 뷰어는 없습니다. 터미널 출력을 읽은 뒤 플롯 창들을 보세요(`--no-window`는 파일만 저장).
+
+1강에서 옮겨 왔습니다. 한 타임스텝을 진행하는 네 가지 방법을 손으로 직접 작성하고 MuJoCo와 비교합니다:
+
+- h = 0.1 s에서 낙하 상자의 첫 스텝들(명시적, 반암시적, 암시적 Euler, RK4)
+- 반암시적 Euler와 암시적 Euler가 달라지는 1 Hz 스프링
+- 20 N·s/m 감쇠를 가진 10 g 물체에서 암시적 방법만 안정되는 경우
+- 같은 댐퍼에 더 작은 h를 쓴 경우
+- `Euler`와 `implicitfast`에서 관절 감쇠 또는 속도 액추에이터로 같은 제동력을 주는 경우
+
+**플롯만 있고 뷰어 없음** (`outputs/integrator_step_*.png`, `integrators_spring.png`, `integrators_stiff.png`, `integrators_stiff_small_h.png`, `integrators_mujoco_damping.png`).
+
+### `14_one_ball_six_stages.py` · 슬라이드 7-12, 14-15
+
+**해 보기:** 뷰어가 **일시정지 상태로** 열립니다. **Right arrow**를 누르면 다음 단계가 실행되고 그 단계가 더하는 힘이 보이며, **Space**를 누르면 시뮬레이션이 실행됩니다(공이 바닥에 안착). 기본 속도 0.25배.
+
+- 수직 레일 위의 1 kg 공 하나(slide 관절 하나라서 모든 물리량이 숫자 하나)를 바닥에 닿는 순간 멈춰 놓습니다.
+- 여섯 단계를 하나씩 호출하며 모든 숫자(접촉 깊이, 중력, 댐퍼, 모터, `qacc_smooth`, a*와 임피던스 d로부터 구한 접촉력, 새 상태)를 `mj_step`과 비교합니다.
+- `outputs/one_ball.png`(슬라이드 7)도 저장합니다.
+
+**창:** 오른쪽 화살표로 한 단계를 실행하고 그 단계가 더하는 힘을 그립니다(금색: 중력, 초록: 댐퍼, 파랑: 모터, 빨강: 접촉). 패널에 숫자가 표시됩니다. Space로 시뮬레이션 실행.
+
+### `15_between_steps.py` · 슬라이드 30-31
+
+**해 보기:** 뷰어는 느리게 재생됩니다(기본 `--speed 0.04`). Space로 일시정지, Backspace로 다시 시작합니다(여기서는 Right arrow 스텝 없음).
+
+두 타임스텝 사이에 일어나는 일:
+
+- 바닥을 처음 감지하는 스텝에서의 겹침(overlap)은 최대 v·h입니다(1 m/s의 1 kg 공, h = 0.5/2/10 ms, 낙하 높이 20가지).
+- 3 m/s로 얇은 벽에 부딪히는 10 g 공은 h = 20 ms에서는 벽을 놓치고(벽 안에 들어가는 스텝이 없음), h = 0.5 ms에서는 기본 소프트 접촉에 의해 밀려서 통과합니다. solref 0.004는 공을 멈춥니다.
+- `outputs/between_steps.mp4`(슬라이드 31)를 저장합니다.
+
+**창:** 네 가지 벽 경우를 나란히, 느리게 재생.
+
+### `16_rigid_laws.py` · 슬라이드 32-33
+
+**해 보기:** 실행만 하면 됩니다. Space로 일시정지, Backspace로 다시 시작합니다(여기서는 Right arrow 스텝 없음).
+
+1 kg 상자에 적용한 강체 법칙:
+
+- 정지 상태(phi = -0.03 mm, f_n = 9.81 N)와 1 mm 위에 띄운 상태(접촉 없음, 힘 없음)
+- mu m g = 5.886 N에 대해 3/5/5.8/7 N으로 밀기(크리프(creep)와 함께 붙어 있거나, Coulomb 법칙의 예측대로 1 s에 558 mm 미끄러짐)
+- arctan(0.6) = 30.96 부근의 20-35도 경사면
+- `outputs/friction_slope.mp4`(슬라이드 33)를 저장합니다.
+
+**창:** 네 경사면 위의 상자.
+
+### `17_three_supports.py` · 슬라이드 34
+
+**해 보기:** 실행만 하면 됩니다. Space로 일시정지, Backspace로 다시 시작합니다(여기서는 Right arrow 스텝 없음).
+
+- 세 지지점 위의 막대: 정역학으로는 힘 세 개에 대해 식이 두 개뿐입니다.
+- MuJoCo의 소프트 접촉은 하나의 답을 주며(지지점이 같으면 같은 스프링처럼), 이 답은 접촉에 따라 달라집니다(가운데 지지점이 0.5 mm 높은 경우, 왼쪽 지지점이 더 부드러운 경우).
+- `outputs/three_supports.png`(슬라이드 34)를 저장합니다.
+
+**창:** 접촉력 화살표가 표시된 세 경우.
+
+### `18_soft_vs_penalty.py` · 슬라이드 35
+
+**해 보기:** 실행만 하면 됩니다. Space로 일시정지, Backspace로 다시 시작합니다(여기서는 Right arrow 스텝 없음).
+
+- 0.1-100 kg 공에 대해 페널티 스프링 바닥(k = 1e5 N/m, 직접 힘을 가함)과 MuJoCo 기본 접촉을 비교합니다.
+- 페널티 방식의 침하는 무게에 따라 커지고 0.1 kg 공은 발산합니다(h·omega = 2.0).
+- MuJoCo는 모든 질량에서 0.367 mm 침하합니다.
+- `outputs/soft_vs_penalty.png`(슬라이드 35)를 저장합니다.
+
+**창:** 나란히 안정되어 가는 공 8개.
+
+## 기타 파일
+
+| 파일 | 슬라이드 | 내용 |
+|---|---|---|
+| `viewer_tools.py` | | 공용 뷰어 도우미: 하나의 장면에 그리는 추가 world, 실시간 플롯, 키 처리, 슬라이드 동영상(단독으로 실행하지 않음) |
+| `arm.xml` | 6-19 | 모터, 스프링, 댐퍼, 관절 한계(joint limit), `ee` site와 센서를 갖춘 2링크 팔, 그리고 바닥에 놓인 상자 |
+| `demo_scene.xml` | 44 | 데모 장면: 테이블 위에 쌓인 상자 세 개, 그리고 원기둥을 잡고 있는 2지 그리퍼. `uv run python -m mujoco.viewer --mjcf=demo_scene.xml`로 뷰어에서 열 수 있습니다 |
+| `falling_box.xml` | 27, 37, 45 | 1강의 낙하 상자(`ch01/falling_box.xml`의 사본) |
+| (1강 코드) | 14, 23 | 슬라이드 14와 23은 1강 슬라이드 27, 28을 다시 사용합니다: `ch01/03_reading_state.py`(`mj_step` 한 번을 손으로 확인)와 `ch01/12_integrators.py`(네 가지 적분기로 본 낙하 상자, 동영상과 뷰어) |
 
 ## 살펴볼 점
 
@@ -94,7 +274,6 @@ Rendering 탭의 "Contact Point"와 "Contact Force").
   다섯 단계는 `mj_forward`를 비트 단위까지 똑같이 재현하고, `mj_forward` + `mj_Euler`는 `mj_step`과 같습니다.
   `M qacc + qfrc_bias`는 힘 필드들의 합과 1e-15까지 일치합니다. `xfrc_applied`는
   `qfrc_applied`에 나타나지 않고 `qfrc_smooth` 안에서 더해진다는 점에 주의하세요.
-- **공 하나 (14):** 1단계: dist = −0.50 mm, M = 1 kg, 1행. 2단계: `qfrc_bias` 9.81 N, `qfrc_passive` +1.00 N. 3단계: +2.00 N. 4단계: `qacc_smooth` −6.81. 5단계: a* = 53.91(b·v에서 52.63, k·r에서 1.28), d = 0.925, f = 56.17 N, `qacc` = 49.36 = 0.075 × (−6.81) + 0.925 × 53.91. 6단계: qvel −0.4017(손 계산은 −0.4013: Euler는 관절 댐퍼를 암시적으로 처리함). 정지 시: 깊이 0.31 mm, 7.81 N.
 - **접촉 (02):** 시각 0에서 상자의 네 모서리는 각각 2.51 N을 보고하고, 1 s 후에는 합이 m·g = 9.81 N이 됩니다.
   바닥 안 3 cm에서 시작한 상자는 `dist=-0.0300`을 보입니다. 기본 solref에서는 부드럽게 밀려 나오고
   (0.57 m/s, 튀어 오르지 않음), `solref="0.004 1"`(h = 2 ms에서 허용됨)에서는 0.8 m 공중으로 튕겨 나갑니다.
@@ -103,16 +282,6 @@ Rendering 탭의 "Contact Point"와 "Contact Force").
 - **역동역학 (04):** `qfrc_inverse`는 `qfrc_actuator + qfrc_applied`와 1e-15까지 같습니다. 스윙 궤적에는 최대
   7.6 N m가 필요하며, 이는 20 N m 모터 한계 안입니다. `mj_step` 이후의 센서 데이터는 한 스텝 전 값입니다(2.9 rad/s에서 1.2 mm).
   `mj_step1`이 이를 갱신합니다.
-- **네 가지 적분기 (13, 슬라이드 22, 24-26, 28):** h = 0.1 s에서 첫 스텝은 상자를 4.9 cm 떨어뜨려야 합니다. 명시적
-  Euler는 이전 속도(0)로 움직이므로 상자가 움직이지 않고, 반암시적 Euler는 9.8 cm 떨어뜨립니다. 암시적 Euler는
-  중력이 위치에 의존하지 않으므로 여기서는 반암시적과 같습니다. RK4는 정확히 4.9 cm 떨어뜨립니다. 4스텝 후: +19.6 cm,
-  −19.6 cm, −19.6 cm, 정확. 스프링(1 Hz, h = 20 ms, 3 s): 명시적 Euler는 10 cm 진폭을 32 cm로 키우고
-  (에너지 ×10.5), 암시적 Euler는 4.5 cm로 줄이며(×0.095), 반암시적은 유지하고(0.998), RK4는 정확합니다. MuJoCo의
-  `Euler`와 `implicit`는 둘 다 우리가 만든 반암시적 Euler와 일치하고(0.0 m), `RK4`는 우리 RK4와 일치합니다(1.4e-16 m). 강성 댐퍼(10 g,
-  20 N·s/m, h = 2 ms, h·b/m = 4): 스텝마다 속도에 −3(반암시적), 5(RK4), 0.2(암시적)가 곱해집니다.
-  정확한 값은 0.018입니다. h = 0.2 ms에서는 0.600, 0.714, 0.6704로, 정확한 값 0.6703과 비교됩니다. MuJoCo의 기본 `Euler`는 관절 감쇠를
-  암시적으로 풀기 때문에 1, 0.2, 0.04를 줍니다. `mjDSBL_EULERDAMP`를 쓰면 1, −3, 9가 됩니다. 같은 힘을
-  속도 액추에이터(kv = 20)로 주면 `Euler`에서는 1, −3, 9, `implicitfast`에서는 1, 0.2, 0.04가 됩니다.
 - **타임스텝 (05):** ω = 1000 rad/s에 대해 Euler는 h = 1.9 ms에서 유계(최대 3.2·x0), 정확히
   2 ms에서는 선형 증가(0.2 s 후 201·x0), 2.1 ms에서는 발산합니다. implicitfast도 **같은** 한계를 가지는데, 감쇠는
   암시적으로 처리하지만 강성은 그렇지 않기 때문입니다. RK4는 약 2.8 ms까지 안정합니다. 새로운 `discrete` 적분기는 어떤 h에서도 안정하지만
@@ -146,6 +315,17 @@ Rendering 탭의 "Contact Point"와 "Contact Force").
   `solref="0.01 1"`(= 2h)이 문제를 해결합니다.
 - **체크리스트 (12):** 4 cm 너무 낮게 놓인 상자는 `dist = -40.0 mm` 접촉 4개로 나타납니다. `<size memory="30K"/>`는
   `mjWARN_CNSTRFULL`을 발생시키고, 상자들이 테이블을 뚫고 떨어집니다. 강성이 큰 상자 더미는 h = 1.25 ms 아래에서 더 이상 변하지 않습니다.
+- **네 가지 적분기 (13, 슬라이드 22, 24-26, 28):** h = 0.1 s에서 첫 스텝은 상자를 4.9 cm 떨어뜨려야 합니다. 명시적
+  Euler는 이전 속도(0)로 움직이므로 상자가 움직이지 않고, 반암시적 Euler는 9.8 cm 떨어뜨립니다. 암시적 Euler는
+  중력이 위치에 의존하지 않으므로 여기서는 반암시적과 같습니다. RK4는 정확히 4.9 cm 떨어뜨립니다. 4스텝 후: +19.6 cm,
+  −19.6 cm, −19.6 cm, 정확. 스프링(1 Hz, h = 20 ms, 3 s): 명시적 Euler는 10 cm 진폭을 32 cm로 키우고
+  (에너지 ×10.5), 암시적 Euler는 4.5 cm로 줄이며(×0.095), 반암시적은 유지하고(0.998), RK4는 정확합니다. MuJoCo의
+  `Euler`와 `implicit`는 둘 다 우리가 만든 반암시적 Euler와 일치하고(0.0 m), `RK4`는 우리 RK4와 일치합니다(1.4e-16 m). 강성 댐퍼(10 g,
+  20 N·s/m, h = 2 ms, h·b/m = 4): 스텝마다 속도에 −3(반암시적), 5(RK4), 0.2(암시적)가 곱해집니다.
+  정확한 값은 0.018입니다. h = 0.2 ms에서는 0.600, 0.714, 0.6704로, 정확한 값 0.6703과 비교됩니다. MuJoCo의 기본 `Euler`는 관절 감쇠를
+  암시적으로 풀기 때문에 1, 0.2, 0.04를 줍니다. `mjDSBL_EULERDAMP`를 쓰면 1, −3, 9가 됩니다. 같은 힘을
+  속도 액추에이터(kv = 20)로 주면 `Euler`에서는 1, −3, 9, `implicitfast`에서는 1, 0.2, 0.04가 됩니다.
+- **공 하나 (14):** 1단계: dist = −0.50 mm, M = 1 kg, 1행. 2단계: `qfrc_bias` 9.81 N, `qfrc_passive` +1.00 N. 3단계: +2.00 N. 4단계: `qacc_smooth` −6.81. 5단계: a* = 53.91(b·v에서 52.63, k·r에서 1.28), d = 0.925, f = 56.17 N, `qacc` = 49.36 = 0.075 × (−6.81) + 0.925 × 53.91. 6단계: qvel −0.4017(손 계산은 −0.4013: Euler는 관절 댐퍼를 암시적으로 처리함). 정지 시: 깊이 0.31 mm, 7.81 N.
 - **스텝 사이 (15):** 첫 겹침은 최대 v·h입니다: h = 0.5 ms에서 0.01-0.51 mm, 2 ms에서 0.06-2.16 mm,
   10 ms에서 0.49-10.78 mm(1 m/s). 3 m/s의 10 g 공: 2 mm 벽은 h = 20 ms에서는 전혀 감지되지 않고,
   h = 0.5 ms에서는 밀려서 통과합니다(깊이 5.8 mm). 20 mm 벽조차 밀려서 통과하며(깊이 14 mm), solref 0.004는 공을 멈춥니다.

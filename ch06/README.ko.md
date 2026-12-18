@@ -1,46 +1,24 @@
 # 6강: MuJoCo를 이용한 강화학습
-
 [English](README.md)
 
-6강 예제 코드입니다. 각 스크립트는 하나 이상의 슬라이드에 대응합니다.
+6강 예제 코드입니다. 각 스크립트는 하나 이상의 슬라이드에 대응합니다. 모든 명령은 이 폴더(`ch06`)에서 실행합니다.
 
-| 스크립트 | 슬라이드 | 내용 |
-|---|---|---|
-| `arm.xml` | 18 | 위치 서보(position servo)와 엔드이펙터 사이트 `ee`를 갖춘 직접 작성한 7관절 팔 |
-| `reach_env.py` | 18, 19, 26, 27 | `ReachEnv`: 슬라이드 18의 Gymnasium 환경(관측 17개). 도메인 랜덤화(domain randomization)와 행동 지연(action delay) 포함 |
-| `viz.py` | - | 스크립트들이 공유하는 창 도우미 함수(뷰어 키, 텍스트 패널, 실시간 플롯, 나란히 놓인 월드) |
-| `01_gym_interface.py` | 15, 16 | 무작위 정책으로 Ant-v5에서 돌리는 `reset`/`step` 루프, 내장 환경들의 행동/관측 크기. **뷰어:** 무작위 행동을 받는 Ant, 각 `step()`이 반환하는 값(행동, 관측의 일부, 보상, terminated, truncated)을 보여주는 패널, 보상과 몸통(torso) 높이 및 healthy 구간의 플롯. **플롯:** 내장 환경들의 행동/관측 크기 |
-| `02_ant_reward_terms.py` | 20, 21 | `info`에서 읽은 Ant의 네 가지 보상 항, 에피소드가 끝나는 이유, critic과 SB3에서의 terminated와 truncated의 차이. **뷰어:** 스텝마다 네 항과 그 합의 실시간 플롯, healthy 구간 대비 몸통 높이, 에피소드 합계와 에피소드 종료 이유(`Enter`: 약한 / 완전한 무작위 행동). **플롯:** 10개 에피소드의 항을 누적한 그래프, 에피소드별 몸통 높이 |
-| `03_reach_env_check.py` | 18, 19, 22, 29 | `check_env`, 관측 스케일, 무작위 정책 기준선(성공 여부만 주는 보상이 왜 평탄하게 머무는지). **뷰어:** 목표 마커와 손-목표 연결선이 있는 ReachEnv, 17개 관측과 보상 및 플래그를 보여주는 패널, 1 cm 기준선이 있는 거리 플롯(`C`: 무작위 정책 / 목표에 도달하는 손으로 작성한 IK 제어기). **플롯:** 관측 스케일, 무작위 정책의 최근접 거리 |
-| `04_actor_critic.py` | 9, 11, 12 | Actor와 critic 네트워크, 샘플링된 행동과 결정적(deterministic) 행동, 어드밴티지(advantage), PPO 확률 비(probability ratio)와 클리핑(clipping). **플롯:** 학습 전과 학습 후 actor의 가우시안 분포, 행동 분산, 클립 구간과 함께 본 비율 대 어드밴티지, 학습된 에피소드를 따라 critic의 가치와 실제 반환값(return) 비교. 또한 학습된 ReachEnv 정책의 개별 행동을 그 critic으로 평가합니다: delta = r + gamma V(s') - V(s) (슬라이드 12). |
-| `05_randomization.py` | 23, 25-27 | 랜덤화된 리셋이 바꾸는 것, "nominal 값이 아닌 현재 값 기준 스케일링" 버그, 위치 서보의 모터 강도, 지연 버퍼, 엔코더 노이즈. **뷰어:** nominal 팔 하나와 랜덤화된 팔 네 개를 나란히 놓고 같은 명령을 주며, 각 팔의 질량, kp, 지연, 밀기(빨간 화살표)를 보여주는 패널, 관절 2 플롯. **플롯:** 누적되는 버그, gear 대 kp, 지연 버퍼 |
-| `06_train_reach.py` | 29-31 | `ReachEnv`에서 PPO 학습(고정 또는 `--randomize`), 모델과 곡선 저장. 학습은 헤드리스(headless)로 진행되며, **학습 후** 학습 곡선과 학습된 정책을 뷰어에서 보여줍니다(`--watch`로 저장된 실행을 다시 열 수 있음) |
-| `07_train_ant.py` | 29, 30 | 슬라이드 29의 코드를 Ant-v5에 적용, 곡선과 영상 포함. **학습 후:** 곡선, 이어서 뷰어에서 학습된 Ant(반환값, 걸은 거리, 보상 및 x 플롯; 저장된 실행은 `--watch`) |
-| `08_evaluate.py` | 29, 30 | 저장된 정책 불러오기, 성공률, 영상 녹화. **뷰어:** 새로운 목표들에 대해 실시간으로 동작하는 정책과 성공 카운터, 거리 플롯(`D`: 결정적 / 샘플링) |
-| `09_compare_dr.py` | 31 | 데모: nominal, 더 무거운, 더 약한, 밀린, 지연된 팔에서 고정 정책과 랜덤화 정책 비교. **플롯:** 성공률 막대 그래프. **뷰어:** 같은 목표에서 두 정책을 나란히 표시, 키 `1`-`5`로 테스트 조건 선택, 조건별 성공 카운터 |
-| `10_throughput.py` | 29, 32 | 초당 스텝 수: DummyVecEnv 대 SubprocVecEnv, CPU 대 GPU에서의 PPO. **플롯:** 결과 수치를 막대 그래프로 표시(`--quick`으로 빠르고 대략적인 실행) |
-| `11_policy_gradient_basics.py` | 8, 10, 13 | 두 개의 숫자로 이루어진 선형 정책을 쓰는 1관절 팔에서 PPO의 바탕이 되는 아이디어: 정책 경사(policy gradient)의 세 가지 추정(전체 반환값, reward to go, 기준선(baseline) 차감)과 그 노이즈; 한 배치를 제한 없이 최적화한 경우와 PPO 클립을 적용한 경우(약속된 이득 대 실제 이득); 좋은 critic과 20 % 틀린 critic에 대한 Monte Carlo, TD, GAE 타깃 비교. **플롯:** 경사 분포 구름과 학습 곡선, 약속된 이득 대 실제 이득, 타깃 히스토그램 |
-| `12_friction_range.py` | 24 | 측정으로서의 기울이기 시험(tilt test)(mu = 미끄러짐 각도의 tan); MuJoCo의 마찰 결합 규칙(두 geom 중 최댓값, 또는 priority가 높은 쪽); 랜덤화된 블록 마찰이 조용히 무시되는 경우. **뷰어:** 천천히 기울어지는 바닥 위의 블록 세 개(mu 0.3, priority가 있는 mu 0.3, mu 0.7) |
-
-출력물(모델, 로그, 플롯, 영상, 표)은 `outputs/`에 저장됩니다.
-
-번호가 붙은 모든 스크립트는 먼저 결과를 터미널에 출력한 뒤 창을 엽니다.
-어느 스크립트든 `--no-window`를 추가하면 모든 창을 건너뜁니다(플롯과 영상은 여전히 저장됨).
-뷰어에서: **Space**는 일시정지 / 재개, **Right arrow**는 일시정지 중 한 스텝 진행,
-**Backspace**는 에피소드 리셋입니다. 왼쪽 아래의 키 도움말 패널에 추가 키가 나열되어 있습니다.
-측면 UI 패널은 숨겨져 있으며, Tab과 Shift+Tab으로 표시할 수 있습니다. 학습 스크립트는
-학습 중에는 절대 렌더링하지 않습니다.
-
-## 설치
+## 설치와 실행
 
 Windows 11에서 MuJoCo 4.1.0, Gymnasium 1.4.0, Stable-Baselines3 2.9.2, PyTorch 2.14, Python 3.12로
-테스트했습니다. [uv](https://docs.astral.sh/uv/)를 사용하는 경우 저장소 루트에서:
+테스트했습니다. 이 강의에는 `rl` extra(Gymnasium, Stable-Baselines3, TensorBoard, PyTorch)가 필요합니다.
+[uv](https://docs.astral.sh/uv/)를 사용하는 경우 저장소 루트에서:
 
 ```bash
-uv sync --all-extras
+uv sync --extra rl          # 또는: uv sync --all-extras  (모든 강의의 extra)
 cd ch06
-uv run python 06_train_reach.py
+uv run 01_gym_interface.py
 ```
+
+- `.venv`를 활성화한 상태라면 `python 01_gym_interface.py`로도 실행됩니다.
+- macOS에서 뷰어 창을 열려면 `python` 대신 `mjpython`이 필요합니다. 예: `uv run mjpython 12_friction_range.py`.
+- 디스플레이가 없는 Linux 서버에서는 영상을 위해 `MUJOCO_GL=egl`을 설정하세요. 예:
+  `MUJOCO_GL=egl uv run 08_evaluate.py --no-window`.
 
 pip를 사용하는 경우:
 
@@ -48,52 +26,254 @@ pip를 사용하는 경우:
 pip install mujoco "gymnasium[mujoco]" stable-baselines3 tensorboard torch mediapy matplotlib imageio-ffmpeg
 ```
 
-## 실행
+번호가 붙은 모든 스크립트는 먼저 결과를 터미널에 출력한 뒤 창을 엽니다.
+어느 스크립트든 `--no-window`를 추가하면 모든 창을 건너뜁니다(플롯과 영상은 여전히 저장됨).
+각 스크립트는 플롯을 `outputs/`에 저장하고 화면에도 표시합니다(`--no-window`인 경우 제외).
+출력물(모델, 로그, 플롯, 영상, 표)은 `outputs/`에 저장됩니다.
+학습 스크립트는 학습 중에는 절대 렌더링하지 않습니다.
+
+실행 순서: `08`, `09`, `04`(4부)는 `06`이 저장한 정책을 사용합니다. `13`, `15`, `16`, `17`은
+10 M 스텝 정책 `fixed_10m`과 `dr_10m`을 사용합니다(아래 `06_train_reach.py` 참고).
+
+## 뷰어 키
+
+모든 뷰어 창(스크립트 01, 02, 03, 05, 06, 07, 08, 09, 12)은 실행 상태로 시작하며 다음 키를 공유합니다.
+
+| 키 | 동작 |
+|---|---|
+| **Space** | 일시정지 / 재개 |
+| **Right arrow** | 일시정지 중 한 스텝 진행(`env.step` 한 번, 팔의 경우 20 ms 정책 스텝 한 번) |
+| **Backspace** | 에피소드 리셋(06/08/09: 새 목표로 다음 에피소드, 05: 새로 랜덤화된 파라미터, 12: 다시 기울이기) |
+| 창 닫기 | 스크립트가 다음 창으로 넘어가거나 종료 |
+
+- 왼쪽 아래의 키 도움말 패널에 스크립트별 추가 키가 나열되어 있습니다.
+- 측면 UI 패널은 숨겨져 있으며, Tab과 Shift+Tab으로 표시할 수 있습니다.
+- Ant와 ReachEnv 뷰어(01-03, 06-09)에서는 에피소드의 마지막 프레임을 잠시 멈춰 보여준 뒤 다음 에피소드를 시작합니다.
+
+## 스크립트
+
+### `01_gym_interface.py` · 슬라이드 17, 18
+**해 보기:** 그냥 실행하면 됩니다. **Space**로 일시정지하고 **Right arrow**로 `step()`을 한 번씩 호출하며 패널을 읽어 보세요.
+
+- 무작위 정책으로 Ant-v5에서 돌리는 `reset`/`step` 루프.
+- 내장 환경들의 행동/관측 크기.
+
+**창 (뷰어):** 무작위 행동을 받는 Ant, 각 `step()`이 반환하는 값(행동, 관측의 일부, 보상, terminated,
+truncated)을 보여주는 패널, 보상과 몸통(torso) 높이 및 healthy 구간의 플롯.
+**창 (플롯):** 내장 환경들의 행동/관측 크기.
+
+### `02_ant_reward_terms.py` · 슬라이드 22, 23
+**해 보기:** **Enter**로 약한 무작위 행동과 완전한 무작위 행동을 전환합니다.
+
+- `info`에서 읽은 Ant의 네 가지 보상 항.
+- 에피소드가 끝나는 이유.
+- critic과 SB3에서의 terminated와 truncated의 차이.
+
+**창 (뷰어):** 스텝마다 네 항과 그 합의 실시간 플롯, healthy 구간 대비 몸통 높이, 에피소드 합계와
+에피소드 종료 이유.
+**창 (플롯):** 10개 에피소드의 항을 누적한 그래프, 에피소드별 몸통 높이.
+
+### `03_reach_env_check.py` · 슬라이드 20, 21, 24, 32
+**해 보기:** **C**로 무작위 정책과 목표에 도달하는 손으로 작성한 IK 제어기를 전환합니다.
+
+- `check_env`, 관측 스케일.
+- 무작위 정책 기준선(성공 여부만 주는 보상이 왜 평탄하게 머무는지).
+
+**창 (뷰어):** 목표 마커와 손-목표 연결선이 있는 ReachEnv, 17개 관측과 보상 및 플래그를 보여주는 패널,
+1 cm 기준선이 있는 거리 플롯.
+**창 (플롯):** 관측 스케일, 무작위 정책의 최근접 거리.
+
+### `04_actor_critic.py` · 슬라이드 10, 12, 13
+**해 보기:** `--model fixed_10m`으로 "학습 후" 부분에 다른 학습된 정책을 쓸 수 있습니다(기본값: `fixed`.
+`06_train_reach.py`를 실행하지 않았다면 이 부분은 건너뜁니다).
+
+- Actor와 critic 네트워크, 샘플링된 행동과 결정적(deterministic) 행동, 어드밴티지(advantage).
+- PPO 확률 비(probability ratio)와 클리핑(clipping).
+- 또한 학습된 ReachEnv 정책의 개별 행동을 그 critic으로 평가합니다:
+  delta = r + gamma V(s') - V(s) (슬라이드 13).
+
+**창 (플롯):** 학습 전과 학습 후 actor의 가우시안 분포, 행동 분산, 클립 구간과 함께 본 비율 대 어드밴티지,
+학습된 에피소드를 따라 critic의 가치와 실제 반환값(return) 비교.
+
+### `05_randomization.py` · 슬라이드 26, 28-30
+**해 보기:** **Backspace**로 랜덤화된 파라미터를 즉시 새로 뽑습니다(5 s 에피소드마다 자동으로도 새로 뽑음).
+
+- 랜덤화된 리셋이 바꾸는 것.
+- "nominal 값이 아닌 현재 값 기준 스케일링" 버그.
+- 위치 서보(position servo)의 모터 강도.
+- 지연 버퍼, 엔코더 노이즈.
+
+**창 (뷰어):** nominal 팔 하나와 랜덤화된 팔 네 개를 나란히 놓고 같은 명령을 주며, 각 팔의 질량, kp,
+지연, 밀기(빨간 화살표)를 보여주는 패널, 관절 2 플롯.
+**창 (플롯):** 누적되는 버그, gear 대 kp, 지연 버퍼.
+
+### `06_train_reach.py` · 슬라이드 32-34
+**해 보기:** 학습은 몇 분 걸리며 창을 열지 않습니다. 창은 **학습 후에** 열립니다. 뷰어에서
+**D**로 결정적 행동과 샘플링된 행동을 전환합니다.
 
 ```bash
-python 01_gym_interface.py                 # add --no-window to any script: no windows
-python 02_ant_reward_terms.py
-python 03_reach_env_check.py
-python 04_actor_critic.py
-python 05_randomization.py
-python 06_train_reach.py                   # fixed simulator, ~7 min  -> outputs/ppo_reach_fixed.zip
-python 06_train_reach.py --randomize       # randomized,       ~7 min  -> outputs/ppo_reach_dr.zip
-python 07_train_ant.py                     # Ant-v5, ~10 min; --timesteps 2_000_000 for a longer run
-python 06_train_reach.py --watch --name fixed   # no training: curves + viewer of a saved run
-python 08_evaluate.py --model fixed        # success rate + outputs/eval_ppo_reach_fixed.mp4
-python 09_compare_dr.py                    # the slide 31 table -> outputs/compare_dr.md
-python 10_throughput.py                    # --quick: a rough run in seconds
-python 11_policy_gradient_basics.py        # seconds: gradient noise, step size, MC vs TD
-python 12_friction_range.py                # tilt test and MuJoCo's friction rule
-tensorboard --logdir outputs               # the curves of slide 30, live
+uv run 06_train_reach.py                          # fixed simulator, ~7 min  -> outputs/ppo_reach_fixed.zip
+uv run 06_train_reach.py --randomize              # randomized,       ~7 min  -> outputs/ppo_reach_dr.zip
+uv run 06_train_reach.py --watch --name fixed     # no training: curves + viewer of a saved run
+uv run 06_train_reach.py --name fixed_10m --timesteps 10_000_000
+uv run 06_train_reach.py --randomize --name dr_10m --timesteps 10_000_000   # ~20 min
+uv run tensorboard --logdir outputs               # the curves of slide 33, live
 ```
 
-모든 학습 스크립트는 더 긴 학습을 위해 `--timesteps`를 받습니다. 예:
-`python 06_train_reach.py --randomize --name dr_10m --timesteps 10_000_000` (~20 min), 이후
-`python 09_compare_dr.py --fixed fixed_10m --dr dr_10m`.
-각 스크립트는 플롯을 `outputs/`에 저장하고 화면에도 표시합니다(`--no-window`인 경우 제외).
-디스플레이가 없는 Linux 서버에서는 영상을 위해 `MUJOCO_GL=egl`을 설정하세요.
+- `ReachEnv`에서 PPO 학습(고정 또는 `--randomize`), 모델과 곡선 저장.
+- 모든 학습 스크립트는 더 긴 학습을 위해 `--timesteps`를 받습니다.
+
+**창:** 학습 후 학습 곡선(플롯), 이어서 뷰어에서 학습된 정책(`--watch`로 저장된 실행을 다시 열 수 있음).
+
+### `07_train_ant.py` · 슬라이드 32, 33
+**해 보기:** 학습은 ~10 min 걸리며 창을 열지 않습니다. 창은 **학습 후에** 열립니다.
+`--watch`는 학습 없이 저장된 실행을 보여줍니다.
+
+```bash
+uv run 07_train_ant.py                     # Ant-v5, ~10 min; --timesteps 2_000_000 for a longer run
+uv run 07_train_ant.py --watch             # no training: curves + viewer of outputs/ppo_ant.zip
+uv run 07_train_ant.py --video             # no training: film outputs/ppo_ant.zip again
+```
+
+- 슬라이드 32의 코드를 Ant-v5에 적용, 곡선과 영상 포함.
+
+**창:** 학습 후 곡선, 이어서 뷰어에서 학습된 Ant(반환값, 걸은 거리, 보상 및 x 플롯).
+
+### `08_evaluate.py` · 슬라이드 32, 33
+**해 보기:** 먼저 `06_train_reach.py`를 실행하세요. 뷰어에서 **D**로 결정적 행동과 샘플링된 행동을
+전환합니다.
+
+```bash
+uv run 08_evaluate.py --model fixed        # success rate + outputs/eval_ppo_reach_fixed.mp4
+```
+
+- 저장된 정책 불러오기, 성공률, 영상 녹화.
+- `--episodes`와 `--video-episodes`로 테스트 에피소드 수와 영상 에피소드 수를 정합니다.
+
+**창 (뷰어):** 새로운 목표들에 대해 실시간으로 동작하는 정책과 성공 카운터, 거리 플롯.
+
+### `09_compare_dr.py` · 슬라이드 34
+**해 보기:** `06_train_reach.py`의 두 정책(`fixed`와 `--randomize`)이 모두 필요합니다. 뷰어에서 키
+**1**-**5**로 테스트 조건을 고르고(1 nominal, 2 질량, 3 모터, 4 밀기, 5 지연. **5**를 누르면 고정 정책이
+진동하는 모습을 볼 수 있음), **D**로 결정적 / 샘플링을 전환합니다.
+
+```bash
+uv run 09_compare_dr.py                             # the slide 34 table -> outputs/compare_dr.md
+uv run 09_compare_dr.py --fixed fixed_10m --dr dr_10m   # the longer-trained pair
+```
+
+- 데모: nominal, 더 무거운, 더 약한, 밀린, 지연된 팔에서 고정 정책과 랜덤화 정책 비교.
+- `--episodes 10`이면 더 빠르게 실행됩니다(기본값은 셀당 50).
+
+**창 (플롯):** 성공률 막대 그래프.
+**창 (뷰어):** 같은 목표에서 두 정책을 나란히 표시, 조건별 성공 카운터.
+
+### `10_throughput.py` · 슬라이드 32, 38
+**해 보기:** `--quick`으로 빠르고 대략적인 실행(몇 초). GPU 측정은 CUDA를 쓸 수 있을 때만 실행됩니다.
+
+- 초당 스텝 수: DummyVecEnv 대 SubprocVecEnv, CPU 대 GPU에서의 PPO.
+
+**창 (플롯):** 결과 수치를 막대 그래프로 표시.
+
+### `11_policy_gradient_basics.py` · 슬라이드 9, 11, 14
+몇 초 안에 끝납니다: 경사 노이즈, 스텝 크기, MC 대 TD.
+
+- 두 개의 숫자로 이루어진 선형 정책을 쓰는 1관절 팔에서 PPO의 바탕이 되는 아이디어.
+- 정책 경사(policy gradient)의 세 가지 추정(전체 반환값, reward to go, 기준선(baseline) 차감)과 그 노이즈.
+- 한 배치를 제한 없이 최적화한 경우와 PPO 클립을 적용한 경우(약속된 이득 대 실제 이득).
+- 좋은 critic과 20 % 틀린 critic에 대한 Monte Carlo, TD, GAE 타깃 비교.
+
+**창 (플롯):** 경사 분포 구름과 학습 곡선, 약속된 이득 대 실제 이득, 타깃 히스토그램.
+
+### `12_friction_range.py` · 슬라이드 27
+**해 보기:** 패널에서 각 블록이 미끄러지기 시작하는 각도를 확인하세요. **Backspace**로 다시 기울입니다.
+
+- 측정으로서의 기울이기 시험(tilt test)(mu = 미끄러짐 각도의 tan).
+- MuJoCo의 마찰 결합 규칙(두 geom 중 최댓값, 또는 priority가 높은 쪽).
+- 랜덤화된 블록 마찰이 조용히 무시되는 경우.
+
+**창 (뷰어):** 천천히 기울어지는 바닥 위의 블록 세 개(mu 0.3, priority가 있는 mu 0.3, mu 0.7).
+
+### `13_discount.py` · 슬라이드 15
+몇 초 안에 끝납니다: gamma의 지평. 에피소드 부분에는 `fixed_10m`이 필요합니다(없으면 건너뜀).
+
+- 할인율(discount factor): k 스텝 뒤 보상의 가중치.
+- 50 Hz와 500 Hz에서 스텝 및 초 단위로 본 지평(horizon) 1/(1-gamma).
+- 학습된 에피소드 하나의 할인된 반환값.
+
+**창 (플롯):** 네 가지 gamma에 대해 미래 시간에 따른 가중치.
+
+### `14_reward_seeds.py` · 슬라이드 25
+**해 보기:** 오래 걸리는 실행입니다: 1 M 스텝 학습 6회, 2코어에서 ~25 min. `--reward dense` / `--reward sparse`로
+나눠서(예: 터미널 두 개) 실행할 수 있고, `--plot-only`는 저장된 JSON으로 다시 그리며, `--timesteps 300_000`은
+더 빠릅니다.
+
+- 조밀한(dense, -거리) 보상과 희소한(sparse, 1 cm 이내면 1) 보상 비교.
+- 같은 PPO, 1 M 스텝, 각각 시드 3개, 250 k 스텝마다 같은 새 목표 50개에서 테스트.
+
+**창 (플롯):** 학습 스텝에 따른 성공률과 최종 거리 중앙값.
+
+### `15_robustness.py` · 슬라이드 35
+**해 보기:** `fixed_10m`과 `dr_10m`이 필요합니다. ~3 min. `--episodes 20`은 더 빠르고, `--plot-only`는 저장된 JSON으로 다시 그립니다.
+
+- 10 M 스텝 정책 두 개를 행동 지연(0-80 ms), 모터 강도(x0.5-1.5), 링크 질량(x0.6-1.8)을 바꿔 가며
+  시험, 점마다 50 에피소드.
+
+**창 (플롯):** 각 변화에 따른 성공률, 랜덤화 정책의 학습 범위는 음영으로 표시.
+
+### `16_test_episodes.py` · 슬라이드 36
+**해 보기:** `fixed_10m`이 필요합니다. 목표 500개, ~1 min.
+
+- 성공률의 Wilson 95 % 신뢰구간, 50 대 500 에피소드, 50개씩 나눈 배치 10개.
+- 같은 목표에서의 대응 부호 검정(paired sign test).
+- 팔이 도달할 수 없는 목표였던 실패.
+
+**창 (플롯):** 조건별 신뢰구간, 에피소드 수에 따른 구간 폭.
+
+### `17_goal_range.py` · 슬라이드 37
+**해 보기:** `fixed_10m`이 필요합니다. ~2 min. `--goals 40`은 더 빠르고, `--plot-only`는 저장된 JSON으로 다시 그립니다.
+
+- 학습 정육면체 안과 바깥 0-30 cm의 도달 가능한 목표에서 고정 10 M 정책 시험.
+- 도달 가능 여부는 역기구학(inverse kinematics)으로 판단(`reach_env.py`의 `closest_reach`).
+
+**창 (플롯):** 껍질(shell)별 성공률, 목표의 측면도.
+
+## 기타 파일
+
+| 파일 | 슬라이드 | 내용 |
+|---|---|---|
+| `reach_env.py` | 20, 21, 29, 30, 36, 37 | `ReachEnv`: 슬라이드 20의 Gymnasium 환경(관측 17개). 도메인 랜덤화(domain randomization)와 행동 지연(action delay) 포함 |
+| `viz.py` | - | 스크립트들이 공유하는 창 도우미 함수(뷰어 키, 텍스트 패널, 실시간 플롯, 나란히 놓인 월드) |
+| `arm.xml` | 20 | 위치 서보와 엔드이펙터 사이트 `ee`를 갖춘 직접 작성한 7관절 팔 |
 
 ## 관찰 포인트
 
 RTX 5090을 갖춘 24스레드 데스크톱 CPU에서 다른 작업과 동시에 돌린 한 번의 실행 결과이므로,
 시간은 대략적인 값입니다.
 
-- **학습은 CPU에서 빠르다 (10):** 환경 16개를 쓰는 PPO는 정책을 CPU에 두었을 때 8,700 steps/s,
-  GPU에 두었을 때 4,300 steps/s로 동작했습니다. 64-64 네트워크는 GPU의 이점을 보기에는 너무
-  작습니다. 병렬 프로세스는 한 스텝이 비쌀 때 도움이 됩니다: Ant-v5는 `DummyVecEnv`로 7,600 steps/s,
-  `SubprocVecEnv`로 22,300 steps/s였지만, 스텝이 저렴한 팔은 이득이 없습니다(둘 다 ≈ 31,000).
+- **Ant의 종료 (02):** 무작위 발차기는 넘어짐이 아니라 몸통이 1.0 m *위로* 튀어 오르면서
+  Ant 에피소드를 끝냅니다: "healthy"는 높이 구간이며, 그 구간 안에 있는 뒤집힌 ant도 여전히
+  생존 보너스를 받습니다.
+- **클리핑은 부드럽다 (04):** PPO 업데이트 한 번 후 샘플의 12 %가 확률 비 0.8-1.2 밖에
+  있었습니다(범위 0.6-1.5). Ant 실행에서 SB3가 기록한 `clip_fraction`은 ≈ 0.4였습니다.
+- **랜덤화 세부사항 (05):** 질량을 nominal 값이 아닌 현재 값 기준으로 U(0.8, 1.2) 스케일링하면
+  1000 에피소드 후 1e-6 kg까지 랜덤 워크합니다. 위치 서보의 `actuator_gear`를 1.1배 하면 목표가
+  이동합니다(어깨가 1.079 rad 대신 0.970에 안착). `gainprm[0]`과 `biasprm[1]`을 스케일링하면
+  강성만 바뀝니다(처짐 0.079 → 0.071 rad).
 - **Reach, 고정 시뮬레이터 (06):** 3 M 스텝에 6.8 min. 평균 에피소드 보상 −239 → −6.0,
   학습 중 성공률 0 → 96 %. 에피소드 길이는 250에서 ≈ 50 스텝으로 줄고(목표 도달까지 1 s),
   행동 분산은 1.0에서 0.3으로, 가치 손실(value loss)은 1000× 줄어듭니다.
+- **Reach, 랜덤화 (06 --randomize):** 3 M 스텝에 6.2 min, 보상 −234 → −19,
+  학습 중 성공률 0 → 56 %. 랜덤화는 과제를 더 어렵게 만들어 학습이 느려집니다:
+  슬라이드 26의 대가입니다.
+- **Ant (07):** 1.5 M 스텝에 9.5 min (2,600 steps/s). 평균 에피소드 보상 −93 → 71,
+  에피소드 길이 89 → 155 스텝: 분명히 학습하고 있지만 아직 잘 걷지는 못합니다. PPO 기본 설정으로는
+  Ant에 2 M 스텝을 훨씬 넘는 학습이 필요합니다. 테스트 에피소드 하나는 끝나기 전까지 1.2 m를 걸었습니다.
 - **결정적 정책은 학습 곡선과 같지 않다 (08):** 새로운 목표 50개에서 결정적 정책은 에피소드의
   70 %에서 1 cm 이내에 도달했고(최종 거리 중앙값 0.9 cm), 샘플링된 행동은 96 %였습니다.
   에피소드는 손이 처음으로 1 cm 안에 들어오는 순간 끝납니다. 탐색 노이즈는 손을 흔들어 그 안으로
   밀어 넣지만, 평균 행동은 몇 밀리미터 바깥에 머물 수 있습니다.
-- **Reach, 랜덤화 (06 --randomize):** 3 M 스텝에 6.2 min, 보상 −234 → −19,
-  학습 중 성공률 0 → 56 %. 랜덤화는 과제를 더 어렵게 만들어 학습이 느려집니다:
-  슬라이드 23의 대가입니다.
-- **슬라이드 31 데모 (09), 3 M 스텝 정책, 셀당 50 에피소드:**
+- **슬라이드 34 데모 (09), 3 M 스텝 정책, 셀당 50 에피소드:**
 
   | 테스트 조건 | 고정 학습 | 랜덤화 학습 |
   | --- | --- | --- |
@@ -104,10 +284,10 @@ RTX 5090을 갖춘 24스레드 데스크톱 CPU에서 다른 작업과 동시에
   | 행동 지연 40 ms | 6% (19.5 cm) | 38% (6.3 cm) |
 
   1 cm 이내 성공률(최종 거리 중앙값). 고정 정책은 nominal 팔에서 더 정밀하고 질량, 강도,
-  밀기에도 대처하지만, 40 ms 지연에서는 진동합니다(영상을 확인하세요): 이것이 슬라이드 27의
+  밀기에도 대처하지만, 40 ms 지연에서는 진동합니다(영상을 확인하세요): 이것이 슬라이드 30의
   실패 사례입니다. 랜덤화 정책은 덜 정밀하지만(엔코더 노이즈도 보기 때문) 지연 하에서도 계속
   동작합니다.
-- **더 긴 학습 (각 10 M 스텝; 고정 20.3 min, 랜덤화 19.4 min):**
+- **더 긴 학습 (09에 `--fixed fixed_10m --dr dr_10m`; 각 10 M 스텝; 고정 20.3 min, 랜덤화 19.4 min):**
 
   | 테스트 조건 | 고정 학습 | 랜덤화 학습 |
   | --- | --- | --- |
@@ -121,18 +301,10 @@ RTX 5090을 갖춘 24스레드 데스크톱 CPU에서 다른 작업과 동시에
   고정 정책을 무너뜨리는 것은 지연입니다. 랜덤화 정책의 결정적 성공률은 낮게 유지됩니다
   (샘플링된 행동은 nominal 팔에서 82 %에 도달). 정밀해지려면 더 많은 학습이 필요하며, 이것이
   랜덤화의 대가입니다. 결론을 내리기 전에 여러 시드(seed)로 실행해 보세요.
-- **Ant (07):** 1.5 M 스텝에 9.5 min (2,600 steps/s). 평균 에피소드 보상 −93 → 71,
-  에피소드 길이 89 → 155 스텝: 분명히 학습하고 있지만 아직 잘 걷지는 못합니다. PPO 기본 설정으로는
-  Ant에 2 M 스텝을 훨씬 넘는 학습이 필요합니다. 테스트 에피소드 하나는 끝나기 전까지 1.2 m를 걸었습니다.
-- **Ant의 종료 (02):** 무작위 발차기는 넘어짐이 아니라 몸통이 1.0 m *위로* 튀어 오르면서
-  Ant 에피소드를 끝냅니다: "healthy"는 높이 구간이며, 그 구간 안에 있는 뒤집힌 ant도 여전히
-  생존 보너스를 받습니다.
-- **클리핑은 부드럽다 (04):** PPO 업데이트 한 번 후 샘플의 12 %가 확률 비 0.8-1.2 밖에
-  있었습니다(범위 0.6-1.5). Ant 실행에서 SB3가 기록한 `clip_fraction`은 ≈ 0.4였습니다.
-- **랜덤화 세부사항 (05):** 질량을 nominal 값이 아닌 현재 값 기준으로 U(0.8, 1.2) 스케일링하면
-  1000 에피소드 후 1e-6 kg까지 랜덤 워크합니다. 위치 서보의 `actuator_gear`를 1.1배 하면 목표가
-  이동합니다(어깨가 1.079 rad 대신 0.970에 안착). `gainprm[0]`과 `biasprm[1]`을 스케일링하면
-  강성만 바뀝니다(처짐 0.079 → 0.071 rad).
+- **학습은 CPU에서 빠르다 (10):** 환경 16개를 쓰는 PPO는 정책을 CPU에 두었을 때 8,700 steps/s,
+  GPU에 두었을 때 4,300 steps/s로 동작했습니다. 64-64 네트워크는 GPU의 이점을 보기에는 너무
+  작습니다. 병렬 프로세스는 한 스텝이 비쌀 때 도움이 됩니다: Ant-v5는 `DummyVecEnv`로 7,600 steps/s,
+  `SubprocVecEnv`로 22,300 steps/s였지만, 스텝이 저렴한 팔은 이득이 없습니다(둘 다 ≈ 31,000).
 - **정책 경사 (11):** 같은 16 에피소드 배치에서, 경사의 노이즈는 전체 반환값을 쓰면 평균의 3.2×,
   reward to go를 쓰면 2.1×, 기준선을 쓰면 0.77×였습니다. 같은 스텝 크기에서 기준선 버전만 매 점검마다
   개선되었고(반환값 −10.5 → −6.4), 나머지는 −143까지 떨어졌습니다. 한 배치를 제한 없이 1000 스텝
@@ -144,3 +316,20 @@ RTX 5090을 갖춘 24스레드 데스크톱 CPU에서 다른 작업과 동시에
   mu 0.5 바닥 위에서 mu 0.3 블록은 블록의 priority가 더 높지 않으면(17.1°) 바닥 값인 27.0°에서
   미끄러집니다. U(0.3, 0.7)에서 뽑은 블록 mu 8개 중 0.5 미만인 것은 priority가 같을 때 하나도
   살아남지 못했고, priority를 주면 8개 모두 살아남았습니다.
+- **할인율 (13):** gamma = 0.99이면 50 Hz에서 1 s 뒤의 보상도 여전히 0.61의 가중치를 가집니다
+  (지평 100 스텝 = 2 s). 0.9는 0.2 s, 0.999는 20 s 앞까지 봅니다. 500 Hz에서 같은 2 s를 보려면
+  gamma = 0.99^(0.002/0.02) = 0.999가 필요합니다. 학습된 도달 동작은 12 스텝(0.24 s)에 끝납니다.
+- **조밀 대 희소 보상 (14), 1 M 스텝, 시드 3개, 2코어 머신:** 조밀: 성공률 12 / 16 / 14 %,
+  최종 거리 중앙값 4.5 / 5.8 / 5.0 cm(250 k 스텝에서는 19-24 cm). 희소: 모든 테스트에서 0 %,
+  손은 목표에서 62-81 cm 떨어진 곳에서 끝납니다. 750 k 스텝에서 조밀 보상의 세 시드는 6, 4, 0 %였습니다.
+- **강건성 스윕 (15), 10 M 정책, 점마다 50 에피소드:** 지연 0/20/40/60/80 ms: 고정 92/50/2/0/0 %,
+  랜덤화 30/74/58/36/2 %. 모터 강도 x0.5-1.5: 고정 78-92 %, 랜덤화 10-38 %. 질량 x0.6-1.8:
+  고정 64-92 %, 랜덤화 8-32 %. 랜덤화 정책은 nominal인 0 ms가 아니라 지연 범위의 가운데에서
+  가장 잘 동작합니다.
+- **테스트 에피소드 수 (16), 고정 10 M 정책:** 처음 50개 목표에서 nominal 92 % [81, 97],
+  질량 +20 %에서 86 % [74, 93]; 500개 목표에서 92.6 % [90.0, 94.6]와 89.0 % [86.0, 91.5];
+  50개씩 나눈 배치: 88-100 %. 같은 목표에서 29개는 nominal 팔에서만, 11개는 무거운 팔에서만
+  성공했습니다(부호 검정 p = 0.006). 500개 목표 중 480개가 도달 가능하며, nominal 실패 37개 중
+  19개는 도달할 수 없는 목표입니다.
+- **목표 범위 (17), 고정 10 M 정책, 껍질당 도달 가능한 목표 100개:** 학습 정육면체 안 98 %
+  (중앙값 0.8 cm), 바깥 0-10 cm 55 %(1.0 cm), 10-20 cm 3 %(6.1 cm), 20-30 cm 0 %(12.7 cm).

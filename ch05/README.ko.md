@@ -1,93 +1,265 @@
 # 5강: 매니퓰레이션과 모델 예측 제어(Model Predictive Control)
 [English](README.md)
 
-5강 예제 코드입니다. 각 스크립트는 하나 이상의 슬라이드에 대응합니다. 모든 스크립트는
-MuJoCo Menagerie의 Franka Panda(`robot_descriptions`가 내려받음)와 5 cm, 100 g 상자를 사용합니다.
+5강 예제 코드입니다. 모든 스크립트는 이 폴더(`ch05`)에서 실행합니다. 각 스크립트는 하나 이상의
+슬라이드에 대응합니다. 모든 스크립트는 MuJoCo Menagerie의 Franka Panda(`robot_descriptions`가 내려받음)와
+5 cm, 100 g 상자를 사용합니다.
 
-| 스크립트 | 슬라이드 | 내용 |
-|---|---|---|
-| `pick_place_scene.xml` | 18, 37 | 장면: Menagerie Panda(로드 시 `<include>`됨) + 상자 + 목표 마커, 타원형 마찰 원뿔(elliptic cone), impratio 10 |
-| `mocap_scene.xml` | 16, 17 | 같은 장면에 mocap 타깃과 손에 연결된 weld를 추가한 것 |
-| `panda_scene.py` | – | 공용 헬퍼: 장면 로드(`tcp` site 추가, 패드 condim/friction 설정), `solve_ik`, `solve_ik_pose`, `interpolate`, 손가락 접촉력, 동영상 |
-| `01_jacobian.py` | 7, 8 | FK 대 IK(하나의 목표에 대한 두 IK 해, `outputs/ik_two_answers.png`로 저장), `mj_jacSite`/`mj_jacBody`/`mj_jac`, dx ≈ J dq 확인, `mj_forward` 없이 얻은 오래된(stale) 자코비안. **창:** tcp에서 자코비안의 7개 열을 화살표로 표시; 한 번에 관절 하나씩 흔들림, 흰 화살표 = J dq, 주황색 궤적 = 실제 경로; J와 dx 대 J dq 패널, \|dx\|, \|J dq\| 및 그 차이의 플롯; 키 1–7 관절, A 진폭, I 두 IK 해를 고스트(ghost)로 표시 |
-| `02_ik_dls.py` | 10, 12 | 슬라이드 12의 `solve_ik`, free joint 물체가 있을 때 그 clip 줄이 깨지는 이유, λ의 영향, `d_plan`에서 계획하고 서보로 추종. **창:** IK를 반복 한 번씩 애니메이션(빨간 선 = 오차, 흰 화살표 = 예측 스텝 J dq), 시도한 각 λ에 대한 반복별 log10 오차(키 1–5), 이어서 서보가 계획된 자세(초록 고스트)를 추종하며 처짐(sag)이 추종 플롯에 나타남; T 다른 목표 |
-| `03_singularity.py` | 11, 13 | 데모: 도달 범위 밖 목표에 대해 λ = 0, 0.05, 0.2, 적응형 λ, 스텝 상한; 영공간(null-space) 자세 항; `outputs/singularity.mp4`(λ = 0과 λ = 0.2를 나란히, 프레임당 반복 한 번). **창:** 변형별 반복을 애니메이션하는 뷰어(키 1–5)와 tcp에서의 J 조작성 타원체(manipulability ellipsoid)(특이점에서 납작해짐; 노란 화살표 = 손이 움직일 수 없는 방향), 최소 특이값과 스텝 크기 플롯; T 목표를 도달 범위 밖 / 안으로, N 자세 항. 이후 저장된 matplotlib 플롯 또한 J의 각 특이 방향에 대한 DLS 이득 σ/(σ²+λ²)을 출력하고(홈 자세 대 거의 펴진 자세) `outputs/dls_gain.png`를 저장(슬라이드 11). |
-| `04_ik_orientation.py` | 15 | 쿼터니언 자세 오차(각도를 빼지 말 것), 6-D IK, 행 가중치; `outputs/ik_orientation.png`. **창:** 위치 전용 IK(주황 고스트)와 6-D IK(실체 팔)가 나란히 반복; 목표와 두 tcp의 좌표계, 접근 축은 선으로 표시; 반복별 각도 및 위치 오차 플롯; W로 행 가중치 변경 |
-| `05_mocap_teleop.py` | 16, 37 (실행 3) | Mocap + weld: `relpose` 함정, 추종 지연, 타깃을 움직여 하는 pick-and-place. **창:** 타깃을 직접 드래그하거나 P를 눌러 스크립트된 pick-and-place 실행; 빨간 선 = 손-타깃 지연, 노란 점 = 타깃이 tcp를 두려는 위치; 간격, 상자 높이, 손가락 힘 패널; 간격과 상자 높이의 롤링 플롯 |
-| `06_pick_and_place.py` | 18, 21, 22, 37 (실행 1) | 데모: 슬라이드 22의 상태 기계(state machine), 파지 및 들어올리는 동안의 접촉력, 성공 판정, MP4. **창:** 실시간 뷰어(`--speed`)에 웨이포인트를 구로 표시, 현재 상태가 표시된 상태 목록, 실시간 높이 및 손가락 힘 플롯과 마지막의 판정 결과; 이후 실행 결과의 matplotlib 플롯 |
-| `07_grasp_settings.py` | 18, 37 (실행 2) | 같은 작업을 condim 3 / 피라미드형 원뿔(pyramidal cone) / impratio 1, 중앙 및 편심 파지로 수행; 파지력을 결정하는 요인. **창:** 기록된 실행의 재생, 기준(왼쪽)과 키 1–6으로 고른 설정(오른쪽)을 나란히, G 중앙 / 편심 파지, 각 실행의 표 행을 담은 패널, 상자 회전과 높이 플롯; 이후 저장된 플롯 |
-| `08_mpc_budget.py` | 26 | 초당 160,000 스텝 예산을 Panda에서 1–16 스레드로 측정(`mujoco.rollout`). **창:** 스레드 수에 따른 steps/s와 계획당 시간을 슬라이드 예산과 비교한 matplotlib 플롯(`outputs/mpc_budget.png`로 저장) |
-| `09_predictive_sampling.py` | 25, 28, 30, 33, 38 | Panda에서 Python으로 구현한 예측 샘플링(predictive sampling); 슬라이드 38의 실험(가중치, 호라이즌, 샘플 수, 밀기); `outputs/predictive_sampling_push.mp4`는 상상된 tcp 경로와 함께 밀기를 보여 줌. **창:** 뷰어에서 실시간 플래너: 각 계획의 모든 상상된 tcp 경로를 흐린 선으로, 최선은 노란색으로; 설정, 비용, 계획 시간 패널, 거리와 계획 시간 플롯; 키 1–5 실험의 플래너로 전환, P 손 밀기, T 목표 이동; 이후 저장된 플롯 또한 첫 계획 주기들(공칭 대 최저 비용)을 출력하고 `outputs/one_cycle.png`를 저장(슬라이드 30). |
-| `two_link_arm.xml` | 9 | 장면: 평면 2링크 팔(링크 0.30 m와 0.25 m, z축 회전 힌지), 기구학만 |
-| `10_ik_one_step.py` | 9 | 모든 수치를 보여 주는 IK 한 스텝: e, `mj_jacSite`로 얻은 2 × 2 J, Δq = J⁻¹e, 끝점이 실제로 도달하는 위치; 반복 과정; `outputs/ik_one_step.png`. **창:** 위에서 본 팔, Right arrow 한 번에 IK 반복 한 번(Space: 초당 한 번), 이전 자세의 고스트, 흰색 = 예측된 J Δq, 주황 = 실제 끝점 경로; T 새 목표 |
-| `11_null_space.py` | 14 | 6 × 7 팔 자코비안과 그 하나의 영공간 방향; 손은 고정된 채 팔꿈치가 휩쓸며 움직임(J⁺e 보정 유무에 따른 드리프트); 비교를 위한 관절 1 단독 움직임; `outputs/null_space.mp4`, `outputs/null_space.png`. **창:** 실시간 휩쓸기, 팔꿈치 경로는 주황; C 보정 켜기/끄기 |
-| `12_weld_softness.py` | 17 | 5단계의 행들(weld, 접촉, 손가락 커플링); weld `solref` timeconst 0.005 / 0.02 / 0.1 s에 대한 5 cm 목표 점프와 원을 그리는 목표; `outputs/weld_softness.png`. **창:** 원을 그리는 목표, 빨간 선 = 지연; 키 1–3 timeconst, Up/Down 속도 |
-| `13_grasp_forces.py` | 19, 20 | 들어올리기, 유지, 이동 중 손가락의 법선력·접선력과 마찰 사용률; 그리퍼 이득 × 마찰에 대한 유지/낙하 격자와 μ kp 0.025 = m g 직선의 비교; `outputs/grasp_forces.png`, `outputs/grasp_map.png`. **창:** 힘 화살표(초록 법선, 주황 접선)와 함께 재생되는 기준 실행 |
-| `14_joint_vs_cartesian.py` | 23 | 이동 상태를 관절 공간 직선과 직교(Cartesian) 직선으로: 경로 길이, 직선 구간으로부터의 거리, 기울기, IK 비용; `outputs/joint_vs_cartesian.png`(+ `_plot.png`). **창:** 팔이 두 경로 중 하나를 따라 이동; 키 J / C |
-| `15_rollout_state.py` | 27 | `mjSTATE_FULLPHYSICS`에 들어 있는 것; MPC 한 주기의 배열 형상; 전체 상태로부터 상상한 미래(같은 모델, h = 10 ms 모델, qpos만)와 실제의 비교; `mujoco.rollout` 호출 한 번의 비용; `outputs/rollout_state.png`. **창:** 세 개의 상상된 tcp 경로와 팔 |
-| `16_plan_knots.py` | 29 | 0차 대 선형 노트(knot), 2 / 4 / 8개 노트를 사용한 예측 샘플링(시드 3개); `outputs/plan_knots.png`(관절 1의 계획 하나). **창:** 플롯 |
-| `17_planners.py` | 32, 39 | `SamplingPlanner`(교체 가능한 업데이트를 가진 09의 주기): 최선 유지, MPPI 방식 가중 평균, 교차 엔트로피(cross-entropy) 엘리트, 같은 예산(시드 3개); `outputs/planners.png`. **창:** 플롯 |
-| `18_model_mismatch.py` | 34 | 실제 서보가 플래너 모델보다 10× 부드러운 경우: 개루프 대 잘못된 모델의 MPC 대 올바른 모델의 MPC(시드 3개); `outputs/model_mismatch.png`. **창:** 플롯 |
-| `19_mpc_push_box.py` | 39 | 데모 3: 예측 샘플링(그리퍼 닫힘)이 비용만으로 상자를 직선에서 56° 벗어난 180 mm 거리의 목표로 밀기, 시드 3개; `outputs/mpc_push_box.mp4`, `outputs/mpc_push_box.png`. **창:** 상상된 tcp 경로와 함께 실시간 플래너; G 다른 목표 |
-| `viz.py` | – | 공용 뷰어 헬퍼: 키, 실시간 `MjvFigure` 플롯, 텍스트 패널, `user_scn`의 화살표/선/좌표계/타원체/고스트 로봇 |
-
-번호가 붙은 모든 스크립트는 먼저 터미널에 결과를 출력한 뒤 창을 엽니다.
-`--no-window`는 모든 창을 건너뜁니다(터미널 출력, PNG, MP4만). 예: 서버나 CI에서 사용.
-모든 뷰어에서: **Space** 일시정지 / 재개, **Right arrow** 일시정지 중 한 스텝 진행(IK 반복 한 번,
-보간점 하나 또는 제어 스텝 하나), **Backspace** 재시작; 키 도움말 패널에 스크립트의
-다른 키가 나열됩니다. 물리를 애니메이션하는 스크립트는 `--speed`를 받습니다(예: 슬로 모션은 `--speed 0.5`).
-
-슬라이드 31과 38은 소스에서 빌드하는 C++ 애플리케이션인 MJPC를 사용하며, 이 폴더에는 포함되어 있지 않습니다.
-`09_predictive_sampling.py`는 그 가장 단순한 플래너를 구현하여 같은 실험을 여기서 실행할 수 있게 합니다.
-
-출력(동영상, 플롯)은 `outputs/`에 저장됩니다.
-
-## 설치
+## 설치와 실행
 
 MuJoCo 4.1.0과 Python 3.12에서 테스트했습니다. [uv](https://docs.astral.sh/uv/)를 사용하는 경우 저장소 루트에서:
 
 ```bash
 uv sync --all-extras
 cd ch05
-uv run python 06_pick_and_place.py --no-window
+uv run 01_jacobian.py
 ```
 
-pip를 사용하는 경우:
+- 모든 스크립트를 같은 방식으로 실행합니다: `uv run 01_jacobian.py`, `uv run 02_ik_dls.py`, ... `uv run 19_mpc_push_box.py`.
+- `.venv`를 먼저 활성화했다면 `python 01_jacobian.py`로도 실행됩니다.
+- 첫 실행 시 MuJoCo Menagerie(약 300 MB)를 `~/.cache/robot_descriptions`에 내려받습니다.
+- 번호가 붙은 모든 스크립트는 먼저 터미널에 결과를 출력한 뒤 창을 엽니다.
+- `--no-window`는 모든 창을 건너뜁니다(터미널 출력, PNG, MP4만). 예: 서버나 CI에서
+  `uv run 09_predictive_sampling.py --no-window`.
+- 물리를 애니메이션하는 스크립트는 `--speed`를 받습니다(예: 슬로 모션은 `--speed 0.5`).
+- 이전 버전의 `--headless`(05, 06)와 `--show`(03, 07, 09)도 여전히 동작합니다. `--headless`는
+  `--no-window`를 뜻하며, 플롯 표시는 이제 기본 동작입니다.
+- 출력(동영상, 플롯)은 `outputs/`에 저장됩니다.
+- macOS: 뷰어를 여는 스크립트(01–07, 09–15, 19)는 `mjpython`으로 실행합니다. 예: `uv run mjpython 01_jacobian.py`.
+- 디스플레이가 없는 Linux 서버: `MUJOCO_GL=egl uv run 06_pick_and_place.py --no-window`.
+
+uv 대신 pip를 사용하는 경우:
 
 ```bash
 pip install mujoco robot_descriptions mediapy matplotlib numpy imageio-ffmpeg
 ```
 
-첫 실행 시 MuJoCo Menagerie(약 300 MB)를 `~/.cache/robot_descriptions`에 내려받습니다.
+슬라이드 31과 38은 소스에서 빌드하는 C++ 애플리케이션인 MJPC를 사용하며, 이 폴더에는 포함되어 있지 않습니다.
+`09_predictive_sampling.py`는 그 가장 단순한 플래너를 구현하여 같은 실험을 여기서 실행할 수 있게 합니다.
 
-## 실행
+## 뷰어 키
 
-```bash
-python 01_jacobian.py                  # every script: terminal output, then its window(s)
-python 02_ik_dls.py
-python 03_singularity.py               # viewer, then the plot
-python 04_ik_orientation.py
-python 05_mocap_teleop.py              # viewer; --no-window: scripted version + MP4
-python 06_pick_and_place.py            # viewer; --no-window saves outputs/pick_and_place.mp4
-python 07_grasp_settings.py            # replay viewer, then the plot
-python 08_mpc_budget.py                # matplotlib plot
-python 09_predictive_sampling.py       # live planner viewer, then the plot
-python 09_predictive_sampling.py --no-window   # terminal output and files only
-python 10_ik_one_step.py ... python 19_mpc_push_box.py   # the scripts added for slides 9-39
-```
+이 폴더의 모든 MuJoCo 뷰어 창에서 공통으로 쓰는 키입니다(`viz.py`의 `viz.Keys`):
 
-이전 버전의 `--headless`(05, 06)와 `--show`(03, 07, 09)도 여전히 동작합니다. `--headless`는
-`--no-window`를 뜻하며, 플롯 표시는 이제 기본 동작입니다.
+| 키 | 동작 |
+|---|---|
+| **Space** | 일시정지 / 재개 |
+| **Right arrow** | 일시정지 중 한 스텝 진행(IK 반복 한 번, 보간점 하나 또는 제어 스텝 하나) |
+| **Backspace** | 재시작 |
+| 창 닫기 | 스크립트 종료. 03, 06, 07, 09에서는 이어서 matplotlib 플롯이 열림 |
 
-macOS: 뷰어를 여는 스크립트(01–07, 09–15, 19)는 `mjpython`으로 실행하십시오.
-디스플레이가 없는 Linux 서버: `MUJOCO_GL=egl python 06_pick_and_place.py --no-window`.
+- 키 도움말 패널(왼쪽 아래)에 스크립트의 다른 키가 나열됩니다.
+- 측면 UI 패널은 숨겨진 상태로 시작합니다.
+- 예외: `15_rollout_state.py`에는 Right arrow 스텝이 없습니다(Space와 Backspace만).
+- 08, 16, 17, 18은 뷰어 없이 matplotlib 플롯 창만 엽니다.
 
-05의 뷰어에서: 주황색 구를 더블클릭한 뒤 Ctrl + 오른쪽 드래그로 움직입니다. Enter는 그리퍼를 닫거나 엽니다.
-P는 스크립트된 pick-and-place를 실행합니다.
+## 스크립트
+
+### `01_jacobian.py` · 슬라이드 7, 8
+**해 보기:** 키 **1–7**로 흔들 관절 선택, **A**로 흔드는 진폭 변경, **I**로 두 IK 해를 고스트(ghost)로 표시합니다.
+
+- FK 대 IK: 하나의 목표에 대한 두 IK 해, `outputs/ik_two_answers.png`로 저장.
+- `mj_jacSite` / `mj_jacBody` / `mj_jac`.
+- dx ≈ J dq 확인.
+- `mj_forward` 없이 얻은 오래된(stale) 자코비안.
+
+**창:** tcp에서 자코비안의 7개 열을 화살표로 표시. 한 번에 관절 하나씩 흔들림, 흰 화살표 = J dq,
+주황색 궤적 = 실제 경로. J와 dx 대 J dq 패널, |dx|, |J dq| 및 그 차이의 플롯.
+
+### `02_ik_dls.py` · 슬라이드 10, 12
+**해 보기:** 키 **1–5**로 λ 선택(실행할 때마다 오차 플롯에 선이 하나씩 추가됨), **T**로 다른 목표.
+일시정지 중 Right arrow = IK 반복 한 번(또는 물리 20 ms).
+
+- 슬라이드 12의 `solve_ik`.
+- free joint 물체가 있을 때 그 clip 줄이 깨지는 이유.
+- λ의 영향.
+- `d_plan`에서 계획하고 서보로 추종.
+
+**창:** IK를 반복 한 번씩 애니메이션(빨간 선 = 오차, 흰 화살표 = 예측 스텝 J dq), 시도한 각 λ에 대한
+반복별 log10 오차. 이어서 서보가 계획된 자세(초록 고스트)를 추종하며 처짐(sag)이 추종 플롯에 나타남.
+
+### `03_singularity.py` · 슬라이드 11, 13
+**해 보기:** 키 **1–5**로 변형 선택, **T**로 목표를 도달 범위 밖 / 안으로, **N**으로 영공간(null-space) 자세 항 켜기/끄기.
+뷰어를 닫으면 matplotlib 플롯이 열립니다.
+
+- 데모: 도달 범위 밖 목표에 대해 λ = 0, 0.05, 0.2, 적응형 λ, 스텝 상한.
+- 영공간 자세 항.
+- `outputs/singularity.mp4`: λ = 0과 λ = 0.2를 나란히, 프레임당 반복 한 번.
+- 또한 J의 각 특이 방향에 대한 DLS 이득 σ/(σ²+λ²)을 출력하고(홈 자세 대 거의 펴진 자세)
+  `outputs/dls_gain.png`를 저장(슬라이드 11).
+
+**창:** 변형별 반복을 애니메이션하는 뷰어와 tcp에서의 J 조작성 타원체(manipulability ellipsoid)(특이점에서
+납작해짐; 노란 화살표 = 손이 움직일 수 없는 방향), 최소 특이값과 스텝 크기 플롯. 이후 저장된 matplotlib 플롯.
+
+### `04_ik_orientation.py` · 슬라이드 15
+**해 보기:** **Enter**로 자세 행 가중치(0.01 / 0.1 / 0.5 / 2)를 바꾸고 IK를 다시 시작합니다.
+
+- 쿼터니언 자세 오차(각도를 빼지 말 것).
+- 6-D IK, 행 가중치.
+- `outputs/ik_orientation.png`.
+
+**창:** 위치 전용 IK(주황 고스트)와 6-D IK(실체 팔)가 나란히 반복. 목표와 두 tcp의 좌표계, 접근 축은 선으로 표시.
+반복별 각도 및 위치 오차 플롯.
+
+### `05_mocap_teleop.py` · 슬라이드 16, 37 (실행 3)
+**해 보기:** 주황색 구를 더블클릭한 뒤 **Ctrl + 오른쪽 드래그**로 움직입니다(Ctrl + 왼쪽 드래그는 회전).
+**Enter**는 그리퍼를 닫거나 엽니다. **P**는 스크립트된 pick-and-place를 실행 / 정지합니다.
+일시정지 중 Right arrow = 물리 20 ms. `--no-window`: 스크립트된 버전 + MP4.
+
+- Mocap + weld: `relpose` 함정.
+- 추종 지연.
+- 타깃을 움직여 하는 pick-and-place.
+
+**창:** 빨간 선 = 손-타깃 지연, 노란 점 = 타깃이 tcp를 두려는 위치. 간격, 상자 높이, 손가락 힘 패널.
+간격과 상자 높이의 롤링 플롯.
+
+### `06_pick_and_place.py` · 슬라이드 18, 21, 22, 37 (실행 1)
+**해 보기:** 그냥 지켜봅니다. 슬로 모션은 `--speed 0.5`. 일시정지 중 Right arrow = 보간점 하나(10 ms).
+뷰어를 닫으면 matplotlib 플롯이 열립니다. `--no-window`는 `outputs/pick_and_place.mp4`를 저장합니다.
+
+- 데모: 슬라이드 22의 상태 기계(state machine).
+- 파지 및 들어올리는 동안의 접촉력.
+- 성공 판정, MP4.
+
+**창:** 실시간 뷰어(`--speed`)에 웨이포인트를 구로 표시, 현재 상태가 표시된 상태 목록, 실시간 높이 및
+손가락 힘 플롯과 마지막의 판정 결과. 이후 실행 결과의 matplotlib 플롯.
+
+### `07_grasp_settings.py` · 슬라이드 18, 37 (실행 2)
+**해 보기:** 키 **1–6**으로 오른쪽 세계의 설정 선택, **Enter**로 중앙 / 편심 파지 전환, 빠른 재생은 `--speed 2`.
+뷰어를 닫으면 저장된 플롯이 열립니다.
+
+- 같은 작업을 condim 3 / 피라미드형 원뿔(pyramidal cone) / impratio 1로 수행.
+- 중앙 및 편심 파지.
+- 파지력을 결정하는 요인.
+
+**창:** 기록된 실행의 재생, 기준(왼쪽)과 선택한 설정(오른쪽)을 나란히, 각 실행의 표 행을 담은 패널,
+상자 회전과 높이 플롯. 이후 저장된 플롯.
+
+### `08_mpc_budget.py` · 슬라이드 26
+**해 보기:** 누를 것은 없습니다. 측정이 먼저 실행된 뒤 플롯 창이 열립니다.
+
+- 초당 160,000 스텝 예산을 Panda에서 1–16 스레드로 측정(`mujoco.rollout`).
+
+**창:** 스레드 수에 따른 steps/s와 계획당 시간을 슬라이드 예산과 비교한 matplotlib 플롯
+(`outputs/mpc_budget.png`로 저장).
+
+### `09_predictive_sampling.py` · 슬라이드 25, 28, 30, 33, 38
+**해 보기:** 키 **1–5**로 실험의 플래너로 전환, **P**로 손 밀기, **T**로 목표 이동. 슬로 모션은 `--speed 0.25`.
+뷰어를 닫으면 저장된 플롯이 열립니다.
+
+- Panda에서 Python으로 구현한 예측 샘플링(predictive sampling).
+- 슬라이드 38의 실험(가중치, 호라이즌, 샘플 수, 밀기).
+- `outputs/predictive_sampling_push.mp4`는 상상된 tcp 경로와 함께 밀기를 보여 줌.
+- 또한 첫 계획 주기들(공칭 대 최저 비용)을 출력하고 `outputs/one_cycle.png`를 저장(슬라이드 30).
+
+**창:** 뷰어에서 실시간 플래너: 각 계획의 모든 상상된 tcp 경로를 흐린 선으로, 최선은 노란색으로.
+설정, 비용, 계획 시간 패널, 거리와 계획 시간 플롯. 이후 저장된 플롯.
+
+### `10_ik_one_step.py` · 슬라이드 9
+**해 보기:** 뷰어는 **일시정지 상태로 시작**합니다. **Right arrow**를 누르면 IK 반복 한 번(Space: 초당 한 번).
+**T** 새 목표, **Backspace** 시작 자세로.
+
+- 모든 수치를 보여 주는 IK 한 스텝: e, `mj_jacSite`로 얻은 2 × 2 J, Δq = J⁻¹e, 끝점이 실제로 도달하는 위치.
+- 반복 과정.
+- `outputs/ik_one_step.png`.
+
+**창:** 위에서 본 팔, 이전 자세의 고스트, 흰색 = 예측된 J Δq, 주황 = 실제 끝점 경로.
+
+### `11_null_space.py` · 슬라이드 14
+**해 보기:** **C**로 보정 항 J⁺e 켜기/끄기.
+
+- 6 × 7 팔 자코비안과 그 하나의 영공간 방향.
+- 손은 고정된 채 팔꿈치가 휩쓸며 움직임(J⁺e 보정 유무에 따른 드리프트).
+- 비교를 위한 관절 1 단독 움직임.
+- `outputs/null_space.mp4`, `outputs/null_space.png`.
+
+**창:** 실시간 휩쓸기, 팔꿈치 경로는 주황.
+
+### `12_weld_softness.py` · 슬라이드 17
+**해 보기:** 키 **1–3**으로 timeconst(0.005 / 0.02 / 0.1 s) 선택, **Up / Down arrow**로 원 운동을 빠르게 / 느리게.
+
+- 5단계의 행들(weld, 접촉, 손가락 커플링).
+- weld `solref` timeconst 0.005 / 0.02 / 0.1 s에 대한 5 cm 목표 점프와 원을 그리는 목표.
+- `outputs/weld_softness.png`.
+
+**창:** 원을 그리는 목표, 빨간 선 = 지연.
+
+### `13_grasp_forces.py` · 슬라이드 19, 20
+**해 보기:** 추가 키는 없습니다. Space / Right arrow로 원하는 순간에 멈추고 힘 화살표를 읽습니다.
+
+- 들어올리기, 유지, 이동 중 손가락의 법선력·접선력과 마찰 사용률.
+- 그리퍼 이득 × 마찰에 대한 유지/낙하 격자와 μ kp 0.025 = m g 직선의 비교.
+- `outputs/grasp_forces.png`, `outputs/grasp_map.png`.
+
+**창:** 힘 화살표(초록 법선, 주황 접선)와 함께 재생되는 기준 실행.
+
+### `14_joint_vs_cartesian.py` · 슬라이드 23
+**해 보기:** **J** 관절 공간 경로, **C** 직교(Cartesian) 경로.
+
+- 이동 상태를 관절 공간 직선과 직교 직선으로.
+- 경로 길이, 직선 구간으로부터의 거리, 기울기, IK 비용.
+- `outputs/joint_vs_cartesian.png`(+ `_plot.png`).
+
+**창:** 팔이 두 경로 중 하나를 따라 이동.
+
+### `15_rollout_state.py` · 슬라이드 27
+**해 보기:** 그냥 지켜봅니다. 움직임은 0.5 s마다 반복됩니다. 여기서는 Space(일시정지)와 Backspace(재시작)만 동작합니다.
+
+- `mjSTATE_FULLPHYSICS`에 들어 있는 것.
+- MPC 한 주기의 배열 형상.
+- 전체 상태로부터 상상한 미래(같은 모델, h = 10 ms 모델, qpos만)와 실제의 비교.
+- `mujoco.rollout` 호출 한 번의 비용.
+- `outputs/rollout_state.png`.
+
+**창:** 세 개의 상상된 tcp 경로와 팔(흰색 = 전체 상태, 같은 모델; 노란색 = h = 10 ms; 빨간색 = qpos만).
+
+### `16_plan_knots.py` · 슬라이드 29
+**해 보기:** 누를 것은 없습니다. 실행이 먼저 끝난 뒤 플롯 창이 열립니다.
+
+- 0차 대 선형 노트(knot), 2 / 4 / 8개 노트를 사용한 예측 샘플링(시드 3개).
+- `outputs/plan_knots.png`(관절 1의 계획 하나).
+
+**창:** 플롯.
+
+### `17_planners.py` · 슬라이드 32, 39
+**해 보기:** 누를 것은 없습니다. 실행이 먼저 끝난 뒤 플롯 창이 열립니다.
+
+- `SamplingPlanner`(교체 가능한 업데이트를 가진 09의 주기).
+- 최선 유지, MPPI 방식 가중 평균, 교차 엔트로피(cross-entropy) 엘리트, 같은 예산(시드 3개).
+- `outputs/planners.png`.
+
+**창:** 플롯.
+
+### `18_model_mismatch.py` · 슬라이드 34
+**해 보기:** 누를 것은 없습니다. 실행이 먼저 끝난 뒤 플롯 창이 열립니다.
+
+- 실제 서보가 플래너 모델보다 10× 부드러운 경우.
+- 개루프 대 잘못된 모델의 MPC 대 올바른 모델의 MPC(시드 3개).
+- `outputs/model_mismatch.png`.
+
+**창:** 플롯.
+
+### `19_mpc_push_box.py` · 슬라이드 39
+**해 보기:** **G**로 다른 목표. 일시정지 중 Right arrow = 제어 스텝 하나.
+
+- 데모 3: 예측 샘플링(그리퍼 닫힘)이 비용만으로 상자를 직선에서 56° 벗어난 180 mm 거리의 목표로 밀기, 시드 3개.
+- `outputs/mpc_push_box.mp4`, `outputs/mpc_push_box.png`.
+
+**창:** 상상된 tcp 경로와 함께 실시간 플래너.
+
+## 기타 파일
+
+| 파일 | 슬라이드 | 내용 |
+|---|---|---|
+| `panda_scene.py` | – | 공용 헬퍼: 장면 로드(`tcp` site 추가, 패드 condim/friction 설정), `solve_ik`, `solve_ik_pose`, `interpolate`, 손가락 접촉력, 동영상 |
+| `viz.py` | – | 공용 뷰어 헬퍼: 키, 실시간 `MjvFigure` 플롯, 텍스트 패널, `user_scn`의 화살표/선/좌표계/타원체/고스트 로봇 |
+| `pick_place_scene.xml` | 18, 37 | 장면: Menagerie Panda(로드 시 `<include>`됨) + 상자 + 목표 마커, 타원형 마찰 원뿔(elliptic cone), impratio 10 |
+| `mocap_scene.xml` | 16, 17 | 같은 장면에 mocap 타깃과 손에 연결된 weld를 추가한 것 |
+| `two_link_arm.xml` | 9 | 장면: 평면 2링크 팔(링크 0.30 m와 0.25 m, z축 회전 힌지), 기구학만 |
 
 ## 관찰할 점
 
-24스레드 Windows PC에서 한 번 실행한 결과입니다(다른 작업이 실행 중일 때 측정한 시간이므로 잡음이 있습니다).
+01–09의 수치는 24스레드 Windows PC에서 한 번 실행한 결과입니다(다른 작업이 실행 중일 때 측정한 시간이므로 잡음이 있습니다).
 
 - **자코비안(01):** 1.6e-4 rad의 관절 스텝은 손을 J dq와 0.004 % 이내로 일치하게 움직입니다. J는 nq = 16이 아니라
   nv = 15개의 열(팔 7, 손가락 2, 상자 6)을 가집니다. `mj_forward` 없이 qpos를 바꾸면 자코비안이
@@ -109,7 +281,8 @@ P는 스크립트된 pick-and-place를 실행합니다.
   0.98 N). 25.5 s의 시뮬레이션은 렌더링을 포함해 약 1.5 s가 걸립니다.
 - **파지 설정(07):** 중앙 파지에서는 모든 설정이 상자를 유지합니다. impratio 1의 피라미드형 원뿔은
   6 s 동안 5–7 mm 미끄러져 내려가게(creep) 합니다. 중심에서 15 mm 벗어난 파지에서는 중력이 상자를 비틉니다: 기준 설정은
-  약 8° 돌리지만(들어올릴 때 4°, 운반 중 4° 추가) 그래도 상자를 놓는 데 성공합니다. condim 3은 손가락 사이에서 90–105° 흔들리게 하고, pyramidal + impratio 1은 떨어뜨립니다.
+  약 8° 돌리지만(들어올릴 때 4°, 운반 중 4° 추가) 그래도 상자를 놓는 데 성공합니다. condim 3은 손가락 사이에서
+  90–105° 흔들리게 하고, pyramidal + impratio 1은 떨어뜨립니다.
   파지력: Menagerie 그리퍼(kp 100 N/m, 한계 100 N)에서는 조이는 힘이 손가락당 1.25 N으로 이득이
   결정합니다. kp 2000 N/m에서는 한계가 결정합니다(20 N 한계 → 손가락당 10 N, 6 N 한계 → 3 N).
 - **MPC 예산(08):** 스레드 하나로 초당 107,000–155,000 Panda 스텝(h = 5 ms, 두 번 실행): 슬라이드의

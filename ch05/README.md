@@ -1,93 +1,269 @@
 # Lecture 5: Manipulation and Model Predictive Control
 [한국어](README.ko.md)
 
-Example code for Lecture 5. Each script matches one or more slides. All scripts use the
-Franka Panda from MuJoCo Menagerie (downloaded by `robot_descriptions`) with a 5 cm, 100 g box.
+Example code for Lecture 5. Run every script from this folder (`ch05`). Each script matches one or more
+slides. All scripts use the Franka Panda from MuJoCo Menagerie (downloaded by `robot_descriptions`)
+with a 5 cm, 100 g box.
 
-| Script | Slides | What it shows |
-|---|---|---|
-| `pick_place_scene.xml` | 18, 37 | Scene: Menagerie Panda (`<include>`d at load time) + box + goal marker, elliptic cone, impratio 10 |
-| `mocap_scene.xml` | 16, 17 | The same scene with a mocap target and a weld to the hand |
-| `panda_scene.py` | – | Shared helpers: load a scene (adds a `tcp` site, sets pad condim/friction), `solve_ik`, `solve_ik_pose`, `interpolate`, finger contact forces, video |
-| `01_jacobian.py` | 7, 8 | FK vs IK (two IK answers for one target, saved as `outputs/ik_two_answers.png`), `mj_jacSite`/`mj_jacBody`/`mj_jac`, check dx ≈ J dq, a stale Jacobian without `mj_forward`. **Window:** the 7 Jacobian columns as arrows at the tcp; one joint swings at a time, white arrow = J dq, orange trace = true path; panels with J and dx vs J dq, plots of \|dx\|, \|J dq\| and their difference; keys 1–7 joint, A amplitude, I the two IK answers as ghosts |
-| `02_ik_dls.py` | 10, 12 | The slide-12 `solve_ik`, why its clip line breaks with a free-joint object, effect of λ, plan on `d_plan` and track with the servos. **Window:** the IK animated one iteration at a time (red line = error, white arrow = predicted step J dq), log10 error per iteration for each λ tried (keys 1–5), then the servos track the planned pose (green ghost) and the sag shows in the tracking plot; T other target |
-| `03_singularity.py` | 11, 13 | Demo: target beyond reach with λ = 0, 0.05, 0.2, adaptive λ, step cap; null-space posture term; `outputs/singularity.mp4` (λ = 0 next to λ = 0.2, one iteration per frame). **Windows:** viewer animating the iterations per variant (keys 1–5) with the manipulability ellipsoid of J at the tcp (it flattens at the singularity; yellow arrow = the direction the hand cannot move), plots of the smallest singular value and the step size; T target beyond / inside reach, N posture term. Then the saved matplotlib plot Also prints the DLS gain σ/(σ²+λ²) along each singular direction of J (home vs nearly straight) and saves `outputs/dls_gain.png` (slide 11). |
-| `04_ik_orientation.py` | 15 | Quaternion orientation error (never subtract angles), 6-D IK, row weights; `outputs/ik_orientation.png`. **Window:** position-only IK (orange ghost) and 6-D IK (solid arm) iterate side by side; coordinate frames at the target and both tcps, approach axes as lines; plots of angle and position error per iteration; W changes the row weight |
-| `05_mocap_teleop.py` | 16, 37 (run 3) | Mocap + weld: the `relpose` pitfall, tracking lag, pick-and-place by moving the target. **Window:** drag the target yourself or press P for the scripted pick-and-place; red line = hand-target lag, yellow dot = where the target puts the tcp; panels with gap, box height, finger forces; rolling plots of gap and box height |
-| `06_pick_and_place.py` | 18, 21, 22, 37 (run 1) | Demo: the state machine of slide 22, contact forces during close and lift, success check, MP4. **Windows:** viewer in real time (`--speed`) with the waypoints as spheres, a state list with the current state marked, live height and finger-force plots and the check result at the end; then the matplotlib plot of the run |
-| `07_grasp_settings.py` | 18, 37 (run 2) | The same task with condim 3 / pyramidal cone / impratio 1, centred and off-centre grasps; what sets the grip force. **Windows:** replay of the recorded runs, baseline (left) next to the settings picked with keys 1–6 (right), G centred / off-centre grasp, panels with each run's table row, plots of box rotation and height; then the saved plot |
-| `08_mpc_budget.py` | 26 | The 160,000 steps/s budget, measured on the Panda with 1–16 threads (`mujoco.rollout`). **Window:** matplotlib plot of steps/s and time per plan vs threads against the slide budget (saved as `outputs/mpc_budget.png`) |
-| `09_predictive_sampling.py` | 25, 28, 30, 33, 38 | Predictive sampling in Python on the Panda; the slide-38 experiments (weights, horizon, samples, push); `outputs/predictive_sampling_push.mp4` shows the push with the imagined tcp paths. **Windows:** the planner live in the viewer: all imagined tcp paths of each plan as faint lines, the best in yellow; panels with settings, cost and plan time, plots of distance and plan time; keys 1–5 switch to an experiment's planner, P pushes the hand, T moves the target; then the saved plot Also prints the first planning cycles (nominal vs cheapest cost) and saves `outputs/one_cycle.png` (slide 30). |
-| `two_link_arm.xml` | 9 | Scene: a planar two-link arm (links 0.30 m and 0.25 m, hinges about z), kinematics only |
-| `10_ik_one_step.py` | 9 | One IK step with every number: e, the 2 × 2 J from `mj_jacSite`, Δq = J⁻¹e, where the tip really lands; the iterations; `outputs/ik_one_step.png`. **Window:** the arm from above, one IK iteration per Right arrow (Space: one per second), ghosts of earlier poses, white = J Δq predicted, orange = real tip path; T new target |
-| `11_null_space.py` | 14 | The 6 × 7 arm Jacobian and its one null-space direction; the elbow sweeps while the hand stays (drift with and without the J⁺e correction); joint 1 alone for comparison; `outputs/null_space.mp4`, `outputs/null_space.png`. **Window:** the sweep live, elbow path in orange; C correction on/off |
-| `12_weld_softness.py` | 17 | The rows of stage 5 (weld, contacts, finger coupling); a 5 cm target jump and a circling target for weld `solref` timeconst 0.005 / 0.02 / 0.1 s; `outputs/weld_softness.png`. **Window:** the target circles, red line = lag; keys 1–3 timeconst, Up/Down speed |
-| `13_grasp_forces.py` | 19, 20 | Normal and tangential finger forces and friction use during lift, hold and move; the hold/drop grid over gripper gain × friction against the line μ kp 0.025 = m g; `outputs/grasp_forces.png`, `outputs/grasp_map.png`. **Window:** the baseline run replayed with force arrows (green normal, orange tangential) |
-| `14_joint_vs_cartesian.py` | 23 | The move state as a joint-space line and as a Cartesian line: path length, distance from the straight segment, tilt, IK cost; `outputs/joint_vs_cartesian.png` (+ `_plot.png`). **Window:** the arm walks either path; keys J / C |
-| `15_rollout_state.py` | 27 | What is in `mjSTATE_FULLPHYSICS`; array shapes of one MPC cycle; imagined futures from the full state (same model, h = 10 ms model, qpos only) against the real one; the cost of one `mujoco.rollout` call; `outputs/rollout_state.png`. **Window:** the arm with the three imagined tcp paths |
-| `16_plan_knots.py` | 29 | Predictive sampling with zero-order vs linear knots and 2 / 4 / 8 knots (3 seeds); `outputs/plan_knots.png` (one plan of joint 1). **Window:** the plot |
-| `17_planners.py` | 32, 39 | `SamplingPlanner` (09's cycle with a replaceable update): keep the best, MPPI-style weighted average, cross-entropy elites, same budget (3 seeds); `outputs/planners.png`. **Window:** the plot |
-| `18_model_mismatch.py` | 34 | The real servos 10× softer than the planner's model: open loop vs MPC with the wrong model vs MPC with the right model (3 seeds); `outputs/model_mismatch.png`. **Window:** the plot |
-| `19_mpc_push_box.py` | 39 | Demo 3: predictive sampling (gripper closed) pushes the box 180 mm to a goal 56° off the line, only a cost, 3 seeds; `outputs/mpc_push_box.mp4`, `outputs/mpc_push_box.png`. **Window:** the planner live with its imagined tcp paths; G another goal |
-| `viz.py` | – | Shared viewer helpers: keys, live `MjvFigure` plots, text panels, arrows/lines/frames/ellipsoids/ghost robots in `user_scn` |
-
-Every numbered script prints its results to the terminal first and then opens its window(s).
-`--no-window` skips every window (terminal output, PNGs and MP4s only), e.g. for a server or CI.
-In every viewer: **Space** pause / resume, **Right arrow** one step while paused (one IK iteration,
-one interpolation point or one control step), **Backspace** restart; a key-help panel lists the
-script's other keys. Scripts that animate physics accept `--speed` (e.g. `--speed 0.5` for slow motion).
-
-Slides 31 and 38 use MJPC, a C++ application built from source; it is not part of this folder.
-`09_predictive_sampling.py` implements its simplest planner so the same experiments run here.
-
-Outputs (videos, plots) go to `outputs/`.
-
-## Setup
+## Setup and running
 
 Tested with MuJoCo 4.1.0 and Python 3.12. With [uv](https://docs.astral.sh/uv/), from the repository root:
 
 ```bash
 uv sync --all-extras
 cd ch05
-uv run python 06_pick_and_place.py --no-window
+uv run 01_jacobian.py
 ```
 
-With pip:
+- Every script runs the same way: `uv run 01_jacobian.py`, `uv run 02_ik_dls.py`, ... `uv run 19_mpc_push_box.py`.
+- `python 01_jacobian.py` also works if you have activated the `.venv` first.
+- The first run downloads MuJoCo Menagerie (about 300 MB) into `~/.cache/robot_descriptions`.
+- Every numbered script prints its results to the terminal first and then opens its window(s).
+- `--no-window` skips every window (terminal output, PNGs and MP4s only), e.g. for a server or CI:
+  `uv run 09_predictive_sampling.py --no-window`.
+- Scripts that animate physics accept `--speed` (e.g. `--speed 0.5` for slow motion).
+- `--headless` (05, 06) and `--show` (03, 07, 09) from earlier versions still work: `--headless`
+  means `--no-window`, and showing the plot is now the default.
+- Outputs (videos, plots) go to `outputs/`.
+- macOS: use `mjpython` for the scripts that open a viewer (01–07, 09–15, 19), e.g. `uv run mjpython 01_jacobian.py`.
+- Linux server without a display: `MUJOCO_GL=egl uv run 06_pick_and_place.py --no-window`.
+
+With pip instead of uv:
 
 ```bash
 pip install mujoco robot_descriptions mediapy matplotlib numpy imageio-ffmpeg
 ```
 
-The first run downloads MuJoCo Menagerie (about 300 MB) into `~/.cache/robot_descriptions`.
+Slides 31 and 38 use MJPC, a C++ application built from source; it is not part of this folder.
+`09_predictive_sampling.py` implements its simplest planner so the same experiments run here.
 
-## Running
+## Viewer keys
 
-```bash
-python 01_jacobian.py                  # every script: terminal output, then its window(s)
-python 02_ik_dls.py
-python 03_singularity.py               # viewer, then the plot
-python 04_ik_orientation.py
-python 05_mocap_teleop.py              # viewer; --no-window: scripted version + MP4
-python 06_pick_and_place.py            # viewer; --no-window saves outputs/pick_and_place.mp4
-python 07_grasp_settings.py            # replay viewer, then the plot
-python 08_mpc_budget.py                # matplotlib plot
-python 09_predictive_sampling.py       # live planner viewer, then the plot
-python 09_predictive_sampling.py --no-window   # terminal output and files only
-python 10_ik_one_step.py ... python 19_mpc_push_box.py   # the scripts added for slides 9-39
-```
+Keys shared by every MuJoCo viewer window in this folder (`viz.Keys` in `viz.py`):
 
-`--headless` (05, 06) and `--show` (03, 07, 09) from earlier versions still work: `--headless`
-means `--no-window`, and showing the plot is now the default.
+| Key | Action |
+|---|---|
+| **Space** | pause / resume |
+| **Right arrow** | one step while paused (one IK iteration, one interpolation point or one control step) |
+| **Backspace** | restart |
+| close the window | ends the script; in 03, 06, 07 and 09 the matplotlib plot opens next |
 
-macOS: use `mjpython` for the scripts that open a viewer (01–07, 09–15, 19).
-Linux server without a display: `MUJOCO_GL=egl python 06_pick_and_place.py --no-window`.
+- A key-help panel (bottom left) lists the script's other keys.
+- The side UI panels start hidden.
+- Exception: `15_rollout_state.py` has no Right-arrow step (only Space and Backspace).
+- 08, 16, 17 and 18 open only a matplotlib plot window, no viewer.
 
-In the viewer of 05: double-click the orange sphere, then Ctrl + right-drag to move it; Enter closes/opens the gripper;
-P runs the scripted pick-and-place.
+## Scripts
+
+### `01_jacobian.py` · slides 7, 8
+**Try:** keys **1–7** pick the joint that swings, **A** changes the swing amplitude, **I** shows the two IK answers as ghosts.
+
+- FK vs IK: two IK answers for one target, saved as `outputs/ik_two_answers.png`.
+- `mj_jacSite` / `mj_jacBody` / `mj_jac`.
+- Checks dx ≈ J dq.
+- A stale Jacobian without `mj_forward`.
+
+**Window:** the 7 Jacobian columns as arrows at the tcp; one joint swings at a time, white arrow = J dq,
+orange trace = true path; panels with J and dx vs J dq; plots of |dx|, |J dq| and their difference.
+
+### `02_ik_dls.py` · slides 10, 12
+**Try:** keys **1–5** pick λ (each run adds a line to the error plot), **T** another target.
+Right arrow while paused = one IK iteration (or 20 ms of physics).
+
+- The slide-12 `solve_ik`.
+- Why its clip line breaks with a free-joint object.
+- Effect of λ.
+- Plan on `d_plan` and track with the servos.
+
+**Window:** the IK animated one iteration at a time (red line = error, white arrow = predicted step J dq),
+log10 error per iteration for each λ tried; then the servos track the planned pose (green ghost) and
+the sag shows in the tracking plot.
+
+### `03_singularity.py` · slides 11, 13
+**Try:** keys **1–5** pick the variant, **T** target beyond / inside reach, **N** null-space posture term on/off.
+Close the viewer to see the matplotlib plot.
+
+- Demo: target beyond reach with λ = 0, 0.05, 0.2, adaptive λ, step cap.
+- Null-space posture term.
+- `outputs/singularity.mp4`: λ = 0 next to λ = 0.2, one iteration per frame.
+- Also prints the DLS gain σ/(σ²+λ²) along each singular direction of J (home vs nearly straight)
+  and saves `outputs/dls_gain.png` (slide 11).
+
+**Windows:** viewer animating the iterations per variant with the manipulability ellipsoid of J at the
+tcp (it flattens at the singularity; yellow arrow = the direction the hand cannot move), plots of the
+smallest singular value and the step size. Then the saved matplotlib plot.
+
+### `04_ik_orientation.py` · slide 15
+**Try:** **Enter** changes the orientation row weight (0.01 / 0.1 / 0.5 / 2) and restarts the IK.
+
+- Quaternion orientation error (never subtract angles).
+- 6-D IK, row weights.
+- `outputs/ik_orientation.png`.
+
+**Window:** position-only IK (orange ghost) and 6-D IK (solid arm) iterate side by side; coordinate
+frames at the target and both tcps, approach axes as lines; plots of angle and position error per iteration.
+
+### `05_mocap_teleop.py` · slides 16, 37 (run 3)
+**Try:** double-click the orange sphere, then **Ctrl + right-drag** to move it (Ctrl + left-drag rotates it);
+**Enter** closes / opens the gripper; **P** runs / stops the scripted pick-and-place.
+Right arrow while paused = 20 ms of physics. `--no-window`: the scripted version + MP4.
+
+- Mocap + weld: the `relpose` pitfall.
+- Tracking lag.
+- Pick-and-place by moving the target.
+
+**Window:** red line = hand-target lag, yellow dot = where the target puts the tcp; panels with gap,
+box height, finger forces; rolling plots of gap and box height.
+
+### `06_pick_and_place.py` · slides 18, 21, 22, 37 (run 1)
+**Try:** just watch; `--speed 0.5` for slow motion. Right arrow while paused = one interpolation point (10 ms).
+Close the viewer to see the matplotlib plot. `--no-window` saves `outputs/pick_and_place.mp4`.
+
+- Demo: the state machine of slide 22.
+- Contact forces during close and lift.
+- Success check, MP4.
+
+**Windows:** viewer in real time (`--speed`) with the waypoints as spheres, a state list with the
+current state marked, live height and finger-force plots and the check result at the end; then the
+matplotlib plot of the run.
+
+### `07_grasp_settings.py` · slides 18, 37 (run 2)
+**Try:** keys **1–6** pick the settings of the right world, **Enter** switches between centred and off-centre
+grasp, `--speed 2` for a faster replay. Close the viewer to see the saved plot.
+
+- The same task with condim 3 / pyramidal cone / impratio 1.
+- Centred and off-centre grasps.
+- What sets the grip force.
+
+**Windows:** replay of the recorded runs, baseline (left) next to the selected settings (right), panels with
+each run's table row, plots of box rotation and height; then the saved plot.
+
+### `08_mpc_budget.py` · slide 26
+**Try:** nothing to press; the measurement runs first, then the plot window opens.
+
+- The 160,000 steps/s budget, measured on the Panda with 1–16 threads (`mujoco.rollout`).
+
+**Window:** matplotlib plot of steps/s and time per plan vs threads against the slide budget
+(saved as `outputs/mpc_budget.png`).
+
+### `09_predictive_sampling.py` · slides 25, 28, 30, 33, 38
+**Try:** keys **1–5** switch to an experiment's planner, **P** pushes the hand, **T** moves the target;
+`--speed 0.25` for slow motion. Close the viewer to see the saved plot.
+
+- Predictive sampling in Python on the Panda.
+- The slide-38 experiments (weights, horizon, samples, push).
+- `outputs/predictive_sampling_push.mp4` shows the push with the imagined tcp paths.
+- Also prints the first planning cycles (nominal vs cheapest cost) and saves `outputs/one_cycle.png` (slide 30).
+
+**Windows:** the planner live in the viewer: all imagined tcp paths of each plan as faint lines, the best
+in yellow; panels with settings, cost and plan time, plots of distance and plan time; then the saved plot.
+
+### `10_ik_one_step.py` · slide 9
+**Try:** the viewer starts **paused**: press **Right arrow** for one IK iteration (Space: one per second).
+**T** new target, **Backspace** back to the start pose.
+
+- One IK step with every number: e, the 2 × 2 J from `mj_jacSite`, Δq = J⁻¹e, where the tip really lands.
+- The iterations.
+- `outputs/ik_one_step.png`.
+
+**Window:** the arm from above, ghosts of earlier poses, white = J Δq predicted, orange = real tip path.
+
+### `11_null_space.py` · slide 14
+**Try:** **C** turns the correction term J⁺e on / off.
+
+- The 6 × 7 arm Jacobian and its one null-space direction.
+- The elbow sweeps while the hand stays (drift with and without the J⁺e correction).
+- Joint 1 alone for comparison.
+- `outputs/null_space.mp4`, `outputs/null_space.png`.
+
+**Window:** the sweep live, elbow path in orange.
+
+### `12_weld_softness.py` · slide 17
+**Try:** keys **1–3** pick the timeconst (0.005 / 0.02 / 0.1 s), **Up / Down arrow** circle faster / slower.
+
+- The rows of stage 5 (weld, contacts, finger coupling).
+- A 5 cm target jump and a circling target for weld `solref` timeconst 0.005 / 0.02 / 0.1 s.
+- `outputs/weld_softness.png`.
+
+**Window:** the target circles, red line = lag.
+
+### `13_grasp_forces.py` · slides 19, 20
+**Try:** no extra keys; Space / Right arrow to stop at a moment and read the force arrows.
+
+- Normal and tangential finger forces and friction use during lift, hold and move.
+- The hold/drop grid over gripper gain × friction against the line μ kp 0.025 = m g.
+- `outputs/grasp_forces.png`, `outputs/grasp_map.png`.
+
+**Window:** the baseline run replayed with force arrows (green normal, orange tangential).
+
+### `14_joint_vs_cartesian.py` · slide 23
+**Try:** **J** joint-space path, **C** Cartesian path.
+
+- The move state as a joint-space line and as a Cartesian line.
+- Path length, distance from the straight segment, tilt, IK cost.
+- `outputs/joint_vs_cartesian.png` (+ `_plot.png`).
+
+**Window:** the arm walks either path.
+
+### `15_rollout_state.py` · slide 27
+**Try:** just watch; the motion repeats every 0.5 s. Only Space (pause) and Backspace (restart) work here.
+
+- What is in `mjSTATE_FULLPHYSICS`.
+- Array shapes of one MPC cycle.
+- Imagined futures from the full state (same model, h = 10 ms model, qpos only) against the real one.
+- The cost of one `mujoco.rollout` call.
+- `outputs/rollout_state.png`.
+
+**Window:** the arm with the three imagined tcp paths (white = full state, same model; yellow = h = 10 ms;
+red = qpos only).
+
+### `16_plan_knots.py` · slide 29
+**Try:** nothing to press; the runs finish first, then the plot window opens.
+
+- Predictive sampling with zero-order vs linear knots and 2 / 4 / 8 knots (3 seeds).
+- `outputs/plan_knots.png` (one plan of joint 1).
+
+**Window:** the plot.
+
+### `17_planners.py` · slides 32, 39
+**Try:** nothing to press; the runs finish first, then the plot window opens.
+
+- `SamplingPlanner` (09's cycle with a replaceable update).
+- Keep the best, MPPI-style weighted average, cross-entropy elites, same budget (3 seeds).
+- `outputs/planners.png`.
+
+**Window:** the plot.
+
+### `18_model_mismatch.py` · slide 34
+**Try:** nothing to press; the runs finish first, then the plot window opens.
+
+- The real servos 10× softer than the planner's model.
+- Open loop vs MPC with the wrong model vs MPC with the right model (3 seeds).
+- `outputs/model_mismatch.png`.
+
+**Window:** the plot.
+
+### `19_mpc_push_box.py` · slide 39
+**Try:** **G** another goal. Right arrow while paused = one control step.
+
+- Demo 3: predictive sampling (gripper closed) pushes the box 180 mm to a goal 56° off the line, only a cost, 3 seeds.
+- `outputs/mpc_push_box.mp4`, `outputs/mpc_push_box.png`.
+
+**Window:** the planner live with its imagined tcp paths.
+
+## Other files
+
+| File | Slides | What it is |
+|---|---|---|
+| `panda_scene.py` | – | Shared helpers: load a scene (adds a `tcp` site, sets pad condim/friction), `solve_ik`, `solve_ik_pose`, `interpolate`, finger contact forces, video |
+| `viz.py` | – | Shared viewer helpers: keys, live `MjvFigure` plots, text panels, arrows/lines/frames/ellipsoids/ghost robots in `user_scn` |
+| `pick_place_scene.xml` | 18, 37 | Scene: Menagerie Panda (`<include>`d at load time) + box + goal marker, elliptic cone, impratio 10 |
+| `mocap_scene.xml` | 16, 17 | The same scene with a mocap target and a weld to the hand |
+| `two_link_arm.xml` | 9 | Scene: a planar two-link arm (links 0.30 m and 0.25 m, hinges about z), kinematics only |
 
 ## What to look for
 
-Numbers from one run on a 24-thread Windows PC (timings were taken while other jobs were running, so they are noisy).
+Numbers for 01–09 from one run on a 24-thread Windows PC (timings were taken while other jobs were running, so they are noisy).
 
 - **Jacobian (01):** a 1.6e-4 rad joint step moves the hand by J dq to within 0.004 %. J has nv = 15 columns
   (7 arm, 2 fingers, 6 for the box), not nq = 16. Changing qpos without `mj_forward` leaves a Jacobian that is
@@ -109,7 +285,8 @@ Numbers from one run on a 24-thread Windows PC (timings were taken while other j
   0.98 N). 25.5 s of simulation take about 1.5 s including rendering.
 - **Grasp settings (07):** with a centred grasp all settings hold the box; the pyramidal cone with impratio 1
   lets it creep 5–7 mm in 6 s. With a grasp 15 mm off-centre, gravity twists the box: the baseline turns it
-  about 8° (4° in the lift, 4° more while carried) but still places it; condim 3 lets it swing 90–105° in the fingers; pyramidal + impratio 1 drops it.
+  about 8° (4° in the lift, 4° more while carried) but still places it; condim 3 lets it swing 90–105° in the
+  fingers; pyramidal + impratio 1 drops it.
   Grip force: with the Menagerie gripper (kp 100 N/m, limit 100 N) the squeeze is 1.25 N per finger, set by the
   gain; with kp 2000 N/m the limit sets it (20 N limit → 10 N, 6 N limit → 3 N per finger).
 - **MPC budget (08):** one thread does 107,000–155,000 Panda steps/s (h = 5 ms, two runs): close to the
